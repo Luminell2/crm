@@ -1,0 +1,103 @@
+# Local development stack. Production/Portainer: deploy/portainer-stack.yml
+name: crm
+
+x-backend: &backend
+  build:
+    context: ./backend
+    target: dev
+  image: crm-backend:dev
+  # No env_file: Laravel reads the mounted backend/.env itself, so values written
+  # there later (e.g. by key:generate) take effect without recreating containers.
+  volumes:
+    - ./backend:/var/www/html
+  depends_on:
+    pgsql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    minio-init:
+      condition: service_completed_successfully
+
+services:
+  app:
+    <<: *backend
+    ports:
+      - "${APP_PORT:-8088}:8080"
+
+  queue:
+    <<: *backend
+    command: ["php", "/var/www/html/artisan", "queue:work", "--tries=3", "--backoff=30"]
+    stop_signal: SIGTERM
+    healthcheck:
+      test: ["CMD", "healthcheck-queue"]
+      start_period: 10s
+
+  scheduler:
+    <<: *backend
+    command: ["php", "/var/www/html/artisan", "schedule:work"]
+    stop_signal: SIGTERM
+    healthcheck:
+      test: ["CMD", "healthcheck-schedule"]
+      start_period: 10s
+
+  pgsql:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: crm
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "${DB_FORWARD_PORT:-5432}:5432"
+    volumes:
+      - pgsql:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm -d crm"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # MinIO's own Docker Hub images are discontinued; this is a pinned community
+  # build. Swap MINIO_IMAGE for your licensed/internal registry if needed.
+  minio:
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: crm
+      MINIO_ROOT_PASSWORD: crm-secret-key
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio:/data
+    healthcheck:
+      # image has no curl; bash /dev/tcp is enough to know the port is up
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/9000'"]
+      interval: 5s
+      retries: 10
+
+  minio-init:
+    image: ${MC_IMAGE:-pgsty/mc:RELEASE.2026-11-12T00-00-00Z}
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - mc alias set local http://minio:9000 crm crm-secret-key && mc mb --ignore-existing local/crm-files && mc anonymous set none local/crm-files
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "${MAILPIT_PORT:-8025}:8025"
+
+volumes:
+  pgsql:
+  redis:
+  minio:

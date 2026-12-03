@@ -1,0 +1,248 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\AttachmentKind;
+use App\Filament\Resources\Tasks\Pages\CreateTask;
+use App\Filament\Resources\Tasks\Pages\EditTask;
+use App\Filament\Resources\Tasks\Pages\ListTasks;
+use App\Filament\Resources\Tasks\Pages\ViewTask;
+use App\Filament\Resources\Tasks\RelationManagers\AttachmentsRelationManager;
+use App\Filament\Resources\Tasks\RelationManagers\CommentsRelationManager;
+use App\Filament\Resources\Users\Pages\ListUsers;
+use App\Filament\Widgets\TaskStatsOverview;
+use App\Models\Task;
+use App\Models\User;
+use App\Notifications\TaskAssigned;
+use App\Notifications\TaskCommented;
+use App\Notifications\TaskOverdueForManager;
+use App\Services\TaskAttachmentService;
+use Filament\Actions\Testing\TestAction;
+use Filament\Notifications\Livewire\DatabaseNotifications;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class AdminPanelTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Notification::fake();
+        Storage::fake('s3');
+    }
+
+    public function test_manager_creates_task_with_screenshot_in_panel(): void
+    {
+        ['manager' => $m, 'alice' => $alice] = $this->org();
+        $this->actingAs($m);
+
+        Livewire::test(CreateTask::class)
+            ->fillForm([
+                'title' => 'Задача из админки',
+                'description' => 'Описание',
+                'assignee_id' => $alice->id,
+                'priority' => 'urgent',
+                'due_at' => now()->addDays(2)->format('Y-m-d H:i'),
+                'new_attachments' => [UploadedFile::fake()->image('screenshot.png')],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $task = Task::firstOrFail();
+        $this->assertSame($m->id, $task->creator_id);
+        $this->assertSame('urgent', $task->priority->value);
+
+        $file = $task->attachments()->firstOrFail();
+        $this->assertSame(AttachmentKind::Attachment, $file->kind);
+        $this->assertSame('screenshot.png', $file->original_name);
+        Storage::disk('s3')->assertExists($file->path);
+
+        Notification::assertSentTo($alice, TaskAssigned::class);
+
+        $this->get(route('attachments.download', $file))->assertOk();
+    }
+
+    public function test_task_page_dashboard_and_relation_managers_render(): void
+    {
+        ['manager' => $m, 'alice' => $alice] = $this->org();
+        $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => 'Видимая задача']);
+        $task->comments()->create(['user_id' => $alice->id, 'body' => 'Комментарий сотрудника']);
+        $this->actingAs($m);
+
+        $this->get('/admin')->assertOk();
+        Livewire::test(TaskStatsOverview::class)->assertSee('Открытые задачи')->assertSee('Просрочены');
+        $this->get("/admin/tasks/{$task->id}")->assertOk()->assertSee('Видимая задача');
+        $this->get("/admin/tasks/{$task->id}/edit")->assertOk();
+
+        Livewire::test(CommentsRelationManager::class, ['ownerRecord' => $task, 'pageClass' => ViewTask::class])
+            ->assertOk()
+            ->assertSee('Комментарий сотрудника')
+            ->callAction(TestAction::make('create')->table(), ['body' => 'Ответ руководителя'])
+            ->assertHasNoActionErrors();
+        $this->assertSame(2, $task->comments()->count());
+        Notification::assertSentTo($alice, TaskCommented::class);
+
+        Livewire::test(AttachmentsRelationManager::class, ['ownerRecord' => $task, 'pageClass' => ViewTask::class])
+            ->assertOk()
+            ->callAction(TestAction::make('create')->table(), [
+                'kind' => 'result',
+                'path' => UploadedFile::fake()->create('итог.pdf', 10, 'application/pdf'),
+            ])
+            ->assertHasNoActionErrors();
+        $file = $task->attachments()->firstOrFail();
+        $this->assertSame(AttachmentKind::Result, $file->kind);
+        $this->assertSame('итог.pdf', $file->original_name);
+        Storage::disk('s3')->assertExists($file->path);
+    }
+
+    public function test_panel_rejects_tampered_upload_paths(): void
+    {
+        ['manager' => $m, 'alice' => $alice, 'bob' => $bob] = $this->org();
+        $foreign = Task::factory()->create(['creator_id' => User::factory()->admin()->create()->id, 'assignee_id' => $bob->id]);
+        Storage::disk('s3')->put("tasks/{$foreign->id}/result/secret.pdf", 'secret');
+        $mine = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id]);
+        $service = app(TaskAttachmentService::class);
+
+        foreach (["tasks/{$foreign->id}/result/secret.pdf", 'tasks/uploads/../1/result/secret.pdf', 'tasks/uploads/missing.pdf'] as $path) {
+            try {
+                $service->register($mine, $path, 'x.pdf', $m, AttachmentKind::Attachment);
+                $this->fail("Path accepted: {$path}");
+            } catch (ValidationException) {
+                // expected
+            }
+        }
+
+        Storage::disk('s3')->assertExists("tasks/{$foreign->id}/result/secret.pdf");
+        $this->assertSame(0, $mine->attachments()->count());
+    }
+
+    public function test_saving_edit_page_twice_does_not_duplicate_files(): void
+    {
+        ['manager' => $m, 'alice' => $alice] = $this->org();
+        $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id]);
+        $this->actingAs($m);
+
+        Livewire::test(EditTask::class, ['record' => $task->getRouteKey()])
+            ->fillForm(['new_attachments' => [UploadedFile::fake()->image('a.png')]])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(1, $task->attachments()->count());
+        $this->assertStringStartsWith("tasks/{$task->id}/attachment/", $task->attachments()->first()->path);
+    }
+
+    public function test_manager_cannot_manage_teams_or_force_delete(): void
+    {
+        ['manager' => $m, 'alice' => $alice] = $this->org();
+        $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id]);
+        $this->actingAs($m);
+
+        $this->get('/admin/teams')->assertForbidden();
+        $this->assertFalse($m->can('forceDeleteAny', Task::class));
+        $this->assertFalse($m->can('forceDelete', $task));
+        $this->assertTrue($m->can('delete', $task));
+    }
+
+    public function test_task_form_requires_assignee_or_team(): void
+    {
+        ['manager' => $m] = $this->org();
+        $this->actingAs($m);
+
+        Livewire::test(CreateTask::class)
+            ->fillForm(['title' => 'x', 'priority' => 'low', 'due_at' => now()->addDay()->format('Y-m-d H:i')])
+            ->call('create')
+            ->assertHasFormErrors(['assignee_id' => 'required_without']);
+    }
+
+    public function test_reassigning_in_panel_notifies_new_assignee(): void
+    {
+        ['manager' => $m, 'alice' => $alice, 'bob' => $bob] = $this->org();
+        $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id]);
+        $this->actingAs($m);
+
+        Livewire::test(EditTask::class, ['record' => $task->getRouteKey()])
+            ->fillForm(['assignee_id' => $bob->id])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        Notification::assertSentTo($bob, TaskAssigned::class);
+    }
+
+    public function test_manager_list_is_scoped_and_users_page_is_admin_only(): void
+    {
+        ['manager' => $m, 'alice' => $alice, 'outsider' => $out] = $this->org();
+        $mine = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id]);
+        $foreign = Task::factory()->create(['assignee_id' => $out->id]);
+        $this->actingAs($m);
+
+        Livewire::test(ListTasks::class)->assertCanSeeTableRecords([$mine])->assertCanNotSeeTableRecords([$foreign]);
+        $this->get('/admin/users')->assertForbidden();
+
+        $this->actingAs(User::factory()->admin()->create());
+        Livewire::test(ListUsers::class)->assertOk();
+    }
+
+    public function test_task_notifications_show_in_panel_bell_and_keep_api_shape(): void
+    {
+        ['manager' => $m, 'alice' => $alice] = $this->org();
+        $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => 'Сверить счета']);
+
+        $forManager = (new TaskOverdueForManager($task))->toArray($m);
+        $forEmployee = (new TaskAssigned($task))->toArray($alice);
+
+        // API feed keys the Flutter app reads.
+        $this->assertSame('task_overdue_manager', $forManager['type']);
+        $this->assertSame($task->id, $forManager['task_id']);
+        $this->assertNotEmpty($forManager['message']);
+        // Filament keys: staff get a link into the panel, employees do not.
+        $this->assertSame('filament', $forManager['format']);
+        $this->assertSame(e($forManager['message']), $forManager['body']);
+        $this->assertStringEndsWith("/admin/tasks/{$task->id}", $forManager['actions'][0]['url']);
+        $this->assertSame([], $forEmployee['actions']);
+
+        $m->notifications()->create([
+            'id' => (string) Str::uuid(),
+            'type' => 'task_overdue_manager',
+            'data' => $forManager,
+        ]);
+        $this->actingAs($m);
+
+        $bell = Livewire::test(DatabaseNotifications::class);
+        $this->assertSame(1, $bell->instance()->getUnreadNotificationsCount());
+        $bell->set('isOpen', true)
+            ->assertSee($forManager['title'])
+            ->assertSee('Сверить счета');
+    }
+
+    public function test_panel_bell_escapes_user_text(): void
+    {
+        ['manager' => $m, 'alice' => $alice] = $this->org();
+        $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => '<b>Отчёт</b>']);
+        $comment = $task->comments()->create([
+            'user_id' => $alice->id,
+            'body' => '<a href="https://evil.example" style="position:fixed;inset:0">x</a>',
+        ]);
+
+        $data = (new TaskCommented($task, $comment))->toArray($m);
+        $m->notifications()->create(['id' => (string) Str::uuid(), 'type' => 'task_commented', 'data' => $data]);
+        $this->actingAs($m);
+
+        Livewire::test(DatabaseNotifications::class)
+            ->set('isOpen', true)
+            ->assertDontSeeHtml('<a href="https://evil.example"')
+            ->assertDontSeeHtml('<b>Отчёт</b>')
+            ->assertSee('Отчёт');
+        // The API feed keeps the raw text; Flutter renders it as plain text.
+        $this->assertStringContainsString('<a href=', $data['message']);
+    }
+}

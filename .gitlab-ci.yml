@@ -1,0 +1,126 @@
+# CI/CD: test → build images → deploy to Portainer.
+#
+# Runner requirements: Docker executor with privileged mode (docker:dind).
+# CI/CD variables (Settings → CI/CD → Variables):
+#   WEB_API_BASE_URL       API URL baked into the Flutter web build, e.g. https://api.crm.example.com/api
+#                          (default "/api" = same origin behind a path-routing proxy)
+#   PORTAINER_WEBHOOK_URL  Stack webhook (Portainer → Stacks → crm → Webhooks). Masked + protected.
+# The GitLab container registry ($CI_REGISTRY_IMAGE) must be enabled.
+
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  DOCKER_TLS_CERTDIR: "/certs"
+  BACKEND_IMAGE: $CI_REGISTRY_IMAGE/backend
+  WEB_IMAGE: $CI_REGISTRY_IMAGE/web
+  FLUTTER_IMAGE: ghcr.io/cirruslabs/flutter:3.44.0
+
+.docker:
+  image: docker:29
+  services:
+    - docker:29-dind
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+# ---------- test ----------
+
+backend:test:
+  extends: .docker
+  stage: test
+  rules:
+    - changes: [backend/**/*, .gitlab-ci.yml]
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    # Same PHP + extensions as production (Dockerfile "test" stage).
+    - docker build --target test -t backend-test backend
+    - docker run --rm --entrypoint "" backend-test vendor/bin/pint --test
+    - docker run --rm --entrypoint "" backend-test php artisan test
+
+mobile:test:
+  stage: test
+  image: $FLUTTER_IMAGE
+  rules:
+    - changes: [mobile/**/*, .gitlab-ci.yml]
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    PUB_CACHE: $CI_PROJECT_DIR/.pub-cache
+  cache:
+    key: pub-$CI_COMMIT_REF_SLUG
+    paths: [.pub-cache]
+  before_script:
+    - cd mobile
+    - flutter pub get
+  script:
+    - dart format --output=none --set-exit-if-changed lib test
+    - flutter analyze
+    - flutter test
+
+# ---------- build ----------
+
+backend:image:
+  extends: .docker
+  stage: build
+  needs: [backend:test]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  script:
+    - docker pull "$BACKEND_IMAGE:latest" || true
+    - docker build --target prod --cache-from "$BACKEND_IMAGE:latest" -t "$BACKEND_IMAGE:$CI_COMMIT_SHORT_SHA" backend
+    - docker push "$BACKEND_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - |
+      TAG=${CI_COMMIT_TAG:-latest}
+      docker tag "$BACKEND_IMAGE:$CI_COMMIT_SHORT_SHA" "$BACKEND_IMAGE:$TAG"
+      docker push "$BACKEND_IMAGE:$TAG"
+
+web:image:
+  extends: .docker
+  stage: build
+  needs: [mobile:test]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  script:
+    - >
+      docker build
+      --build-arg FLUTTER_IMAGE=$FLUTTER_IMAGE
+      --build-arg API_BASE_URL=${WEB_API_BASE_URL:-/api}
+      -t "$WEB_IMAGE:$CI_COMMIT_SHORT_SHA" mobile
+    - docker push "$WEB_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - |
+      TAG=${CI_COMMIT_TAG:-latest}
+      docker tag "$WEB_IMAGE:$CI_COMMIT_SHORT_SHA" "$WEB_IMAGE:$TAG"
+      docker push "$WEB_IMAGE:$TAG"
+
+android:apk:
+  stage: build
+  image: $FLUTTER_IMAGE
+  needs: [mobile:test]
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+  script:
+    - cd mobile
+    - flutter build apk --release --dart-define=API_BASE_URL=${WEB_API_BASE_URL:?set WEB_API_BASE_URL to an absolute https URL}
+  artifacts:
+    paths: [mobile/build/app/outputs/flutter-apk/app-release.apk]
+    expire_in: 30 days
+
+# ---------- deploy ----------
+
+deploy:portainer:
+  stage: deploy
+  image: curlimages/curl:8.17.0
+  needs: [backend:image, web:image]
+  environment:
+    name: production
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $PORTAINER_WEBHOOK_URL
+  script:
+    # Portainer re-pulls the :latest images and recreates the stack.
+    - curl --fail --show-error --silent -X POST "$PORTAINER_WEBHOOK_URL"
