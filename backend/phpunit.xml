@@ -34,6 +34,7 @@
         <env name="APP_TIMEZONE" value="Asia/Almaty"/>
         <env name="ATTACHMENTS_DISK" value="s3"/>
         <env name="REMINDER_HOUR" value="9"/>
+        <env name="FCM_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
     </php>
 </phpunit>

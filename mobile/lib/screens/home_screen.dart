@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../api/api_client.dart';
 import '../config.dart';
+import '../services/push_service.dart';
 import '../state/session.dart';
 import '../theme.dart';
 import 'notifications_screen.dart';
@@ -29,25 +30,75 @@ class _HomeScreenState extends State<HomeScreen> {
   /// switches between bottom bar and side rail.
   final _pagesKey = GlobalKey();
   int _unread = 0;
+  int _notificationsRefresh = 0;
   Timer? _poll;
+  StreamSubscription<PushNotificationEvent>? _fgSub;
+  StreamSubscription<PushNotificationEvent>? _openSub;
 
   @override
   void initState() {
     super.initState();
     _refreshUnread();
     _poll = Timer.periodic(AppConfig.notificationPollInterval, (_) => _refreshUnread());
+    final push = context.read<Session>().push;
+    _fgSub = push.onForegroundMessage.listen(_handleForegroundPush);
+    _openSub = push.onMessageOpened.listen(_handleOpenedPush);
     final taskId = widget.initialTaskId;
     if (taskId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: taskId)));
+        if (mounted) _openTask(taskId);
       });
     }
+    unawaited(_checkInitialPush(push));
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    _fgSub?.cancel();
+    _openSub?.cancel();
     super.dispose();
+  }
+
+  Future<void> _checkInitialPush(PushService push) async {
+    final event = await push.getInitialMessage();
+    final taskId = event?.taskId;
+    if (taskId == null || taskId == widget.initialTaskId || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _openTask(taskId);
+    });
+  }
+
+  void _handleForegroundPush(PushNotificationEvent event) {
+    _refreshUnread();
+    if (!mounted) return;
+    setState(() => _notificationsRefresh++);
+    final text = [if (event.title.isNotEmpty) event.title, if (event.body.isNotEmpty) event.body].join(': ');
+    if (text.isEmpty) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis),
+        action: event.taskId == null
+            ? null
+            : SnackBarAction(label: 'Открыть', onPressed: () => _openTask(event.taskId!)),
+      ),
+    );
+  }
+
+  void _handleOpenedPush(PushNotificationEvent event) {
+    _refreshUnread();
+    if (!mounted) return;
+    setState(() => _notificationsRefresh++);
+    if (event.taskId != null) {
+      _openTask(event.taskId!);
+    }
+  }
+
+  void _openTask(int taskId) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: taskId)));
   }
 
   Future<void> _refreshUnread() async {
@@ -77,7 +128,7 @@ class _HomeScreenState extends State<HomeScreen> {
       index: _tab,
       children: [
         const TaskListScreen(),
-        NotificationsScreen(onChanged: _refreshUnread),
+        NotificationsScreen(onChanged: _refreshUnread, refreshTrigger: _notificationsRefresh),
         const ProfileScreen(),
       ],
     );

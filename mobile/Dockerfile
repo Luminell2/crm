@@ -9,7 +9,8 @@ RUN flutter pub get
 COPY . .
 # Absolute URL (https://api.example.com/api) or a path (/api) resolved against the page origin.
 ARG API_BASE_URL=/api
-RUN flutter build web --release --dart-define=API_BASE_URL=${API_BASE_URL}
+ARG FIREBASE_WEB_VAPID_KEY=""
+RUN flutter build web --release --dart-define=API_BASE_URL=${API_BASE_URL} --dart-define=FIREBASE_WEB_VAPID_KEY=${FIREBASE_WEB_VAPID_KEY}
 
 FROM nginx:1.29-alpine AS web
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf

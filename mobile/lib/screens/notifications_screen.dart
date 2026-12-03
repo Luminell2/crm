@@ -21,10 +21,11 @@ IconData notificationIcon(String type) => switch (type) {
 };
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key, required this.onChanged});
+  const NotificationsScreen({super.key, required this.onChanged, this.refreshTrigger = 0});
 
   /// Lets the home screen refresh its unread badge.
   final VoidCallback onChanged;
+  final int refreshTrigger;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -39,6 +40,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant NotificationsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTrigger != widget.refreshTrigger) {
+      _load();
+    }
   }
 
   Future<void> _load() async {

@@ -80,5 +80,10 @@ void main() {
     }
     expect(types, containsAll(['task_status_changed', 'task_commented']));
     expect(await manager.unreadCount(), greaterThan(0));
+
+    // Device token registration & cleanup round trip.
+    final deviceToken = 'live-test-token-${DateTime.now().millisecondsSinceEpoch}';
+    await ivan.registerDeviceToken(deviceToken, platform: 'android', deviceName: 'Live Test');
+    await ivan.unregisterDeviceToken(deviceToken);
   }, skip: skip);
 }

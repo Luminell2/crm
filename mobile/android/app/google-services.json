@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "184218832687",
+    "project_id": "crm-cbbab",
+    "storage_bucket": "crm-cbbab.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:184218832687:android:10c3f02491db6a5f3b5bda",
+        "android_client_info": {
+          "package_name": "kz.crm.crm_tasks"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDOkK516IQzkAen22QdtV3lnWnWITO6g8Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

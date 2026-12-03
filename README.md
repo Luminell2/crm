@@ -18,7 +18,7 @@
 
 **Личный кабинет сотрудника** (Flutter): вход под своим логином; вкладки «Мои» и «Общие»; «Принять в работу»; смена статуса (в работе → на проверке → выполнена); комментарии; прикрепление результата выполнения.
 
-**Уведомления** (в приложении, в колокольчике админки для руководителей + e-mail через очередь):
+**Уведомления** (в приложении, push-уведомления через Firebase Cloud Messaging HTTP v1, в колокольчике админки для руководителей + e-mail через очередь):
 
 | Событие | Кому | Когда |
 | --- | --- | --- |
@@ -108,6 +108,7 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 | GET / DELETE | `/api/attachments/{id}/download`, `/api/attachments/{id}` | скачать / удалить |
 | GET | `/api/users`, `/api/teams` | справочники для формы задачи |
 | GET / POST | `/api/notifications`, `/api/notifications/{id}/read`, `/api/notifications/read-all` | лента уведомлений |
+| POST / DELETE | `/api/device-tokens` | регистрация / удаление FCM-токена устройства (`android \| ios \| web`) |
 
 `due_at` принимается в ISO-8601 с часовым поясом и хранится во времени `APP_TIMEZONE`. В каждом файле есть `signed_url` — ссылка на 10 минут без токена, её открывает браузер или `url_launcher`. Вход ограничен: 10 попыток в минуту на пару логин + IP.
 
@@ -124,7 +125,10 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 | Переменная | Пример |
 | --- | --- |
 | `WEB_API_BASE_URL` | `https://api.crm.example.com/api` |
+| `FIREBASE_WEB_VAPID_KEY` | Web Push certificate key из Firebase (опционально, для web-пушей) |
 | `PORTAINER_WEBHOOK_URL` | URL webhook стека (masked, protected) |
+
+Для push-уведомлений в Portainer (Environment variables стека из `deploy/stack.env.example`) задаются `FIREBASE_PROJECT_ID` и `FIREBASE_CREDENTIALS_JSON` (JSON сервисного аккаунта Firebase, например в base64 одной строкой: `base64 < firebase-adminsdk.json | tr -d '\n'`), а локально — `FIREBASE_CREDENTIALS=storage/app/private/firebase-credentials.json`. Проверить подключение можно командой `php artisan fcm:check`.
 
 ### Развёртывание в Portainer
 
@@ -144,7 +148,7 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 
 ## Что не сделано / на что обратить внимание
 
-- **Push-уведомления (FCM/APNs)** не подключены, для них нужны ключи Firebase. Сейчас уведомления приходят в ленту приложения и колокольчик админки (оба обновляются раз в минуту) и на e-mail. Канал push добавляется в `TaskNotification::via()`.
+- **Web Push и iOS APNs для FCM.** Клиент и бэкенд FCM настроены (`google-services.json`, `GoogleService-Info.plist`, `firebase_options.dart`, `firebase-messaging-sw.js`, `FcmChannel`), для пушей в браузере нужно передать `FIREBASE_WEB_VAPID_KEY` в сборку `web`, а для реальных iPhone — загрузить APNs Auth Key (`.p8`) из Apple Developer в Firebase → Cloud Messaging.
 - **Образ MinIO.** Официальные `minio/minio` больше не публикуются на Docker Hub, поэтому используется закреплённая версия community-сборки `pgsty/minio`. Её можно заменить своим зеркалом через `MINIO_IMAGE` / `MC_IMAGE`.
 - Токен во Flutter хранится в `shared_preferences`. Для повышенных требований стоит перейти на `flutter_secure_storage`.
 - Сборка релизного APK подписывается debug-ключом шаблона Flutter. Для публикации нужен свой keystore.

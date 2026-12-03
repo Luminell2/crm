@@ -9,4 +9,7 @@ class AppConfig {
 
   /// How often the app refreshes the unread notification badge.
   static const notificationPollInterval = Duration(seconds: 60);
+
+  /// Optional Web Push VAPID public key from Firebase Project Settings -> Cloud Messaging.
+  static const firebaseWebVapidKey = String.fromEnvironment('FIREBASE_WEB_VAPID_KEY');
 }

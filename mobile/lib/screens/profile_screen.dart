@@ -16,16 +16,17 @@ class ProfileScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final c = CrmColors.of(context);
 
-    Widget row(IconData icon, String label, String value) => Padding(
+    Widget row(IconData icon, String label, String value, {Widget? trailing}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
           Icon(icon, size: 18, color: c.muted),
           const SizedBox(width: 12),
-          SizedBox(width: 96, child: Text(label, style: theme.textTheme.labelMedium)),
+          SizedBox(width: 112, child: Text(label, style: theme.textTheme.labelMedium)),
           Expanded(
             child: Text(value, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
           ),
+          ?trailing,
         ],
       ),
     );
@@ -70,6 +71,15 @@ class ProfileScreen extends StatelessWidget {
                         Icons.groups_outlined,
                         'Команды',
                         user.teams.isEmpty ? '—' : user.teams.map((t) => t.name).join(', '),
+                      ),
+                      const Divider(),
+                      row(
+                        session.pushRegistered ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+                        'Push-уведомления',
+                        session.pushRegistered ? 'Включены' : 'Выключены',
+                        trailing: !session.pushRegistered && session.push.isSupported
+                            ? TextButton(onPressed: () => session.syncPushToken(), child: const Text('Включить'))
+                            : null,
                       ),
                     ],
                   ),

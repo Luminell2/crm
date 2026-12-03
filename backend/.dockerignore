@@ -8,3 +8,6 @@ storage/framework/sessions/*
 storage/framework/views/*
 tests/coverage
 .phpunit.cache
+storage/app/private/*
+*firebase-adminsdk*.json
+firebase-credentials*.json

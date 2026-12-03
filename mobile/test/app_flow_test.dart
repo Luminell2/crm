@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crm_tasks/api/api_client.dart';
 import 'package:crm_tasks/api/crm_api.dart';
 import 'package:crm_tasks/main.dart';
+import 'package:crm_tasks/services/push_service.dart';
 import 'package:crm_tasks/state/session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,8 +16,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'fixtures.dart';
 
 /// Fake backend for the widget tests.
-http.Client fakeBackend({required List<String> log, Map<String, dynamic>? edits}) => MockClient((req) async {
+http.Client fakeBackend({
+  required List<String> log,
+  Map<String, dynamic>? edits,
+  List<Map<String, dynamic>>? payloads,
+  int Function()? unreadCount,
+}) => MockClient((req) async {
   log.add('${req.method} ${req.url.path}');
+  if (payloads != null && req.body.isNotEmpty) {
+    payloads.add({'method': req.method, 'path': req.url.path, 'body': jsonDecode(req.body)});
+  }
   final path = req.url.path;
   if (path == '/api/auth/login') {
     final body = jsonDecode(req.body) as Map<String, dynamic>;
@@ -61,8 +71,16 @@ http.Client fakeBackend({required List<String> log, Map<String, dynamic>? edits}
   if (path == '/api/notifications') {
     return jsonResponse({
       'data': [],
-      'meta': {'current_page': 1, 'last_page': 1, 'unread_count': 2},
+      'meta': {'current_page': 1, 'last_page': 1, 'unread_count': unreadCount?.call() ?? 2},
     }, 200);
+  }
+  if (path == '/api/device-tokens') {
+    return jsonResponse({
+      'data': {'id': 1, 'platform': 'android', 'device_name': null},
+    }, 200);
+  }
+  if (path == '/api/auth/logout') {
+    return jsonResponse({'message': 'ok'}, 200);
   }
   if (path == '/api/tasks/11/accept') {
     return jsonResponse({'data': taskJson(id: 11, status: 'in_progress', permissions: _perms(accept: false))}, 200);
@@ -187,4 +205,117 @@ void main() {
     // Back on the reloaded card.
     expect(find.text('Отчёт за квартал'), findsOneWidget);
   });
+
+  testWidgets('registers and refreshes push token, handles foreground/tap pushes, and unregisters on logout', (
+    tester,
+  ) async {
+    final log = <String>[];
+    final payloads = <Map<String, dynamic>>[];
+    var unread = 2;
+    final push = _FakePushService(token: 'fcm-initial');
+
+    final session = Session(
+      CrmApi(
+        ApiClient(
+          baseUrl: 'http://api.test/api',
+          httpClient: fakeBackend(log: log, payloads: payloads, unreadCount: () => unread),
+        ),
+      ),
+      push: push,
+    );
+
+    await tester.pumpWidget(CrmApp(session: session));
+    await session.restore();
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('login-email')), 'ivan@crm.local');
+    await tester.enterText(find.byKey(const Key('login-password')), 'password');
+    await tester.tap(find.byKey(const Key('login-submit')));
+    await tester.pumpAndSettle();
+
+    expect(payloads.any((p) => p['path'] == '/api/device-tokens' && p['body']['token'] == 'fcm-initial'), isTrue);
+    expect(session.pushRegistered, isTrue);
+
+    // Token refresh updates registration on backend.
+    push.tokenRefresh.add('fcm-refreshed');
+    await tester.pumpAndSettle();
+    expect(payloads.any((p) => p['path'] == '/api/device-tokens' && p['body']['token'] == 'fcm-refreshed'), isTrue);
+
+    // Foreground push increments badge, shows SnackBar, and opens TaskDetailScreen.
+    unread = 3;
+    push.foreground.add(const PushNotificationEvent(title: 'Новый комментарий', body: 'Проверь отчёт', taskId: 10));
+    await tester.pumpAndSettle();
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('Новый комментарий: Проверь отчёт'), findsOneWidget);
+
+    await tester.tap(find.text('Открыть'));
+    await tester.pumpAndSettle();
+    expect(log, contains('GET /api/tasks/10'));
+    expect(find.text('Квартальный отчёт'), findsOneWidget);
+
+    // Return to home, then simulate tapping a background notification.
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    push.opened.add(const PushNotificationEvent(title: 'Задача', body: 'Открыть', taskId: 10));
+    await tester.pumpAndSettle();
+    expect(find.text('Квартальный отчёт'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    // Profile shows push status and logout sends the latest device token.
+    await tester.tap(find.text('Профиль').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Включены'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Выйти'));
+    await tester.tap(find.byIcon(Icons.logout));
+    await tester.pumpAndSettle();
+    expect(log, contains('POST /api/auth/logout'));
+    expect(payloads.where((p) => p['path'] == '/api/auth/logout').toList(), [
+      {
+        'method': 'POST',
+        'path': '/api/auth/logout',
+        'body': {'device_token': 'fcm-refreshed'},
+      },
+    ]);
+  });
+}
+
+class _FakePushService implements PushService {
+  _FakePushService({this.token});
+
+  String? token;
+  final tokenRefresh = StreamController<String>.broadcast();
+  final foreground = StreamController<PushNotificationEvent>.broadcast();
+  final opened = StreamController<PushNotificationEvent>.broadcast();
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  String get platform => 'android';
+
+  @override
+  Future<String?> getToken() async => token;
+
+  @override
+  Stream<String> get onTokenRefresh => tokenRefresh.stream;
+
+  @override
+  Stream<PushNotificationEvent> get onForegroundMessage => foreground.stream;
+
+  @override
+  Stream<PushNotificationEvent> get onMessageOpened => opened.stream;
+
+  @override
+  Future<PushNotificationEvent?> getInitialMessage() async => null;
+
+  @override
+  void dispose() {
+    tokenRefresh.close();
+    foreground.close();
+    opened.close();
+  }
 }

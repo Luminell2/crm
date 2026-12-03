@@ -5,6 +5,8 @@ namespace App\Notifications;
 use App\Filament\Resources\Tasks\TaskResource;
 use App\Models\Task;
 use App\Models\User;
+use App\Notifications\Channels\FcmChannel;
+use App\Services\FcmClient;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification as FilamentNotification;
@@ -38,9 +40,45 @@ abstract class TaskNotification extends Notification implements ShouldQueue
         return true;
     }
 
+    protected function sendsPush(): bool
+    {
+        return true;
+    }
+
     public function via(object $notifiable): array
     {
-        return $this->sendsMail() && $notifiable->email ? ['database', 'mail'] : ['database'];
+        $channels = ['database'];
+
+        if ($this->sendsMail() && $notifiable->email) {
+            $channels[] = 'mail';
+        }
+
+        if (
+            $this->sendsPush()
+            && $notifiable instanceof User
+            && app(FcmClient::class)->isConfigured()
+            && $notifiable->deviceTokens()->exists()
+        ) {
+            $channels[] = FcmChannel::class;
+        }
+
+        return $channels;
+    }
+
+    /** @return array{title: string, body: string, data: array<string, string>, click_url: string} */
+    public function toFcm(object $notifiable): array
+    {
+        return [
+            'title' => $this->subject(),
+            'body' => $this->message(),
+            'data' => [
+                'type' => $this->type(),
+                'task_id' => (string) $this->task->id,
+                'priority' => $this->task->priority->value,
+                'route' => '/tasks/'.$this->task->id,
+            ],
+            'click_url' => rtrim((string) config('crm.frontend_url'), '/').'/#/tasks/'.$this->task->id,
+        ];
     }
 
     public function toArray(object $notifiable): array

@@ -47,6 +47,7 @@ class User extends Authenticatable implements FilamentUser
         static::updated(function (User $user) {
             if ($user->wasChanged('is_active') && ! $user->is_active) {
                 $user->tokens()->delete();
+                $user->deviceTokens()->delete();
             }
         });
     }
@@ -90,5 +91,10 @@ class User extends Authenticatable implements FilamentUser
     public function assignedTasks(): HasMany
     {
         return $this->hasMany(Task::class, 'assignee_id');
+    }
+
+    public function deviceTokens(): HasMany
+    {
+        return $this->hasMany(DeviceToken::class);
     }
 }

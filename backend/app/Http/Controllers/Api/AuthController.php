@@ -45,7 +45,18 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()?->delete();
+        $data = $request->validate([
+            'device_token' => ['nullable', 'string', 'max:512'],
+        ]);
+
+        if (! empty($data['device_token'])) {
+            $request->user()->deviceTokens()->where('token', $data['device_token'])->delete();
+        }
+
+        $token = $request->user()->currentAccessToken();
+        if ($token && method_exists($token, 'delete')) {
+            $token->delete();
+        }
 
         return response()->json(['message' => 'ok']);
     }

@@ -4,6 +4,7 @@
 # CI/CD variables (Settings → CI/CD → Variables):
 #   WEB_API_BASE_URL       API URL baked into the Flutter web build, e.g. https://api.crm.example.com/api
 #                          (default "/api" = same origin behind a path-routing proxy)
+#   FIREBASE_WEB_VAPID_KEY Optional Web Push certificate key from Firebase Cloud Messaging
 #   PORTAINER_WEBHOOK_URL  Stack webhook (Portainer → Stacks → crm → Webhooks). Masked + protected.
 # The GitLab container registry ($CI_REGISTRY_IMAGE) must be enabled.
 
@@ -88,6 +89,7 @@ web:image:
       docker build
       --build-arg FLUTTER_IMAGE=$FLUTTER_IMAGE
       --build-arg API_BASE_URL=${WEB_API_BASE_URL:-/api}
+      --build-arg FIREBASE_WEB_VAPID_KEY=${FIREBASE_WEB_VAPID_KEY:-}
       -t "$WEB_IMAGE:$CI_COMMIT_SHORT_SHA" mobile
     - docker push "$WEB_IMAGE:$CI_COMMIT_SHORT_SHA"
     - |

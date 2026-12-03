@@ -17,7 +17,12 @@ class CrmApi {
   Future<User> me() async =>
       User.fromJson((await client.get('auth/me') as Map<String, dynamic>)['data'] as Map<String, dynamic>);
 
-  Future<void> logout() => client.post('auth/logout');
+  Future<void> logout({String? deviceToken}) => client.post('auth/logout', {'device_token': ?deviceToken});
+
+  Future<void> registerDeviceToken(String token, {required String platform, String? deviceName}) =>
+      client.post('device-tokens', {'token': token, 'platform': platform, 'device_name': ?deviceName});
+
+  Future<void> unregisterDeviceToken(String token) => client.delete('device-tokens', {'token': token});
 
   Future<Paged<Task>> tasks({
     String scope = 'all',

@@ -1,3 +1,6 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -6,15 +9,39 @@ import 'package:provider/provider.dart';
 import 'api/api_client.dart';
 import 'api/crm_api.dart';
 import 'config.dart';
+import 'firebase_options.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'services/push_service.dart';
 import 'state/session.dart';
 import 'theme.dart';
+
+@pragma('vm:entry-point')
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  try {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  } on Exception {
+    // Ignore on unsupported platforms or when already initialized.
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('ru');
-  final session = Session(CrmApi(ApiClient(baseUrl: AppConfig.apiBaseUrl)));
+  PushService push = NoopPushService();
+  final probe = FirebasePushService();
+  if (probe.isSupported) {
+    try {
+      await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+      if (!kIsWeb) {
+        FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+      }
+      push = probe;
+    } on Exception {
+      push = NoopPushService();
+    }
+  }
+  final session = Session(CrmApi(ApiClient(baseUrl: AppConfig.apiBaseUrl)), push: push);
   runApp(CrmApp(session: session));
   await session.restore();
 }

@@ -111,4 +111,34 @@ void main() {
     expect(seen.url.path, '/api/tasks/10/attachments');
     expect(files.single.name, 'report.pdf');
   });
+
+  test('registers, unregisters, and logs out device token', () async {
+    final requests = <({String method, String path, Map<String, dynamic>? body})>[];
+    final client = ApiClient(
+      baseUrl: 'http://api.test/api',
+      httpClient: MockClient((req) async {
+        requests.add((
+          method: req.method,
+          path: req.url.path,
+          body: req.body.isEmpty ? null : jsonDecode(req.body) as Map<String, dynamic>,
+        ));
+        return jsonResponse({'message': 'ok'}, 200);
+      }),
+    )..token = 'tok';
+
+    final api = CrmApi(client);
+    await api.registerDeviceToken('fcm-1', platform: 'android', deviceName: 'Pixel');
+    await api.unregisterDeviceToken('fcm-1');
+    await api.logout(deviceToken: 'fcm-1');
+
+    expect(requests[0].method, 'POST');
+    expect(requests[0].path, '/api/device-tokens');
+    expect(requests[0].body, {'token': 'fcm-1', 'platform': 'android', 'device_name': 'Pixel'});
+    expect(requests[1].method, 'DELETE');
+    expect(requests[1].path, '/api/device-tokens');
+    expect(requests[1].body, {'token': 'fcm-1'});
+    expect(requests[2].method, 'POST');
+    expect(requests[2].path, '/api/auth/logout');
+    expect(requests[2].body, {'device_token': 'fcm-1'});
+  });
 }

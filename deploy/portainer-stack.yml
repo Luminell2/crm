@@ -49,6 +49,9 @@ x-backend-env: &backend-env
   REMINDER_HOUR: ${REMINDER_HOUR:-9}
   # Address/subnet of your reverse proxy; "*" trusts any X-Forwarded-* header.
   TRUSTED_PROXIES: ${TRUSTED_PROXIES:-*}
+  FCM_ENABLED: ${FCM_ENABLED:-true}
+  FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+  FIREBASE_CREDENTIALS_JSON: ${FIREBASE_CREDENTIALS_JSON:-}
 
 x-backend: &backend
   image: ${REGISTRY_IMAGE:?set REGISTRY_IMAGE, e.g. registry.gitlab.com/group/crm}/backend:${IMAGE_TAG:-latest}

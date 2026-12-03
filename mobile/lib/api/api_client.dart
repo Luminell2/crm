@@ -65,7 +65,13 @@ class ApiClient {
     _http.patch(_uri(path), headers: {..._headers, 'Content-Type': 'application/json'}, body: jsonEncode(body)),
   );
 
-  Future<dynamic> delete(String path) => _send(_http.delete(_uri(path), headers: _headers));
+  Future<dynamic> delete(String path, [Map<String, dynamic>? body]) => _send(
+    _http.delete(
+      _uri(path),
+      headers: {..._headers, if (body != null) 'Content-Type': 'application/json'},
+      body: body == null ? null : jsonEncode(body),
+    ),
+  );
 
   /// Multipart POST; [files] are sent as `fileField[]`.
   Future<dynamic> multipart(
