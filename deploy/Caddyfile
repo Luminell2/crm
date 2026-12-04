@@ -1,0 +1,20 @@
+# Production TLS reverse proxy for deploy/portainer-stack.yml.
+# Automatic HTTPS (Let's Encrypt) is required in production for:
+#   - flutter_secure_storage (WebCrypto API in browser)
+#   - Firebase Web Push (Service Worker)
+#
+# Usage (two domains, matches deploy/stack.env.example):
+#   WEB_DOMAIN=crm.example.com API_DOMAIN=api.crm.example.com caddy run --config deploy/Caddyfile
+#
+# Point DNS A/AAAA records for WEB_DOMAIN and API_DOMAIN to this host,
+# open ports 80/443, and keep APP_PORT (8088) / WEB_PORT (8081) private.
+
+{$WEB_DOMAIN:crm.example.com} {
+	encode zstd gzip
+	reverse_proxy {$WEB_UPSTREAM:127.0.0.1:8081}
+}
+
+{$API_DOMAIN:api.crm.example.com} {
+	encode zstd gzip
+	reverse_proxy {$API_UPSTREAM:127.0.0.1:8088}
+}

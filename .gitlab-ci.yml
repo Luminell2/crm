@@ -4,7 +4,7 @@
 # CI/CD variables (Settings → CI/CD → Variables):
 #   WEB_API_BASE_URL          API URL baked into the Flutter web build, e.g. https://api.crm.example.com/api
 #                             (default "/api" = same origin behind a path-routing proxy)
-#   FIREBASE_WEB_VAPID_KEY    Optional Web Push certificate key from Firebase Cloud Messaging
+#   FIREBASE_WEB_VAPID_KEY    Optional override for the default Web Push VAPID key in mobile/lib/config.dart
 #   PORTAINER_WEBHOOK_URL     Stack webhook (Portainer → Stacks → crm → Webhooks). Masked + protected.
 #   ANDROID_KEYSTORE_BASE64   Optional base64-encoded release .jks keystore for android:apk
 #   ANDROID_KEYSTORE_PASSWORD Store password (masked)

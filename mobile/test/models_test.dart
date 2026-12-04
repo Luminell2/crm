@@ -1,3 +1,4 @@
+import 'package:crm_tasks/config.dart';
 import 'package:crm_tasks/main.dart';
 import 'package:crm_tasks/models/models.dart';
 import 'package:crm_tasks/util/format.dart';
@@ -91,5 +92,12 @@ void main() {
       [DueGroup.overdue, DueGroup.today, DueGroup.tomorrow, DueGroup.later, DueGroup.closed],
     );
     expect([for (final g in groups) g.$2.single.id], [2, 3, 4, 1, 5]);
+  });
+
+  test('provides the default Firebase Web Push VAPID public key when unset', () {
+    expect(
+      AppConfig.firebaseWebVapidKey,
+      'BMbBjeVcOn-3D9BKdd6u1NrMiUEHX0d0ivmrjlESvv0-RJfvmKxwXbMEzgSaPw03IOzcoj1m_dVf9XeHQYhPgIQ',
+    );
   });
 }

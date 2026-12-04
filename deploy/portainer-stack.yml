@@ -126,10 +126,10 @@ services:
       interval: 5s
       retries: 10
 
-  # MinIO no longer publishes images on Docker Hub; pinned community build.
-  # Point MINIO_IMAGE at your own registry mirror if your policy requires it.
+  # MinIO no longer publishes images on Docker Hub; defaults to the mirror in
+  # your project's GitLab Container Registry (override via MINIO_IMAGE / MC_IMAGE).
   minio:
-    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+    image: ${MINIO_IMAGE:-${REGISTRY_IMAGE}/minio:RELEASE.2026-08-04T00-00-00Z}
     restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
@@ -143,7 +143,7 @@ services:
       retries: 10
 
   minio-init:
-    image: ${MC_IMAGE:-pgsty/mc:RELEASE.2026-11-12T00-00-00Z}
+    image: ${MC_IMAGE:-${REGISTRY_IMAGE}/mc:RELEASE.2026-11-12T00-00-00Z}
     depends_on:
       minio:
         condition: service_healthy

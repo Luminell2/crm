@@ -6,3 +6,4 @@ firebase-credentials*.json
 key.properties
 *.jks
 *.keystore
+deploy/*.env

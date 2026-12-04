@@ -10,6 +10,12 @@ class AppConfig {
   /// How often the app refreshes the unread notification badge.
   static const notificationPollInterval = Duration(seconds: 60);
 
-  /// Optional Web Push VAPID public key from Firebase Project Settings -> Cloud Messaging.
-  static const firebaseWebVapidKey = String.fromEnvironment('FIREBASE_WEB_VAPID_KEY');
+  static const _defaultFirebaseWebVapidKey =
+      'BMbBjeVcOn-3D9BKdd6u1NrMiUEHX0d0ivmrjlESvv0-RJfvmKxwXbMEzgSaPw03IOzcoj1m_dVf9XeHQYhPgIQ';
+  static const _firebaseWebVapidKey = String.fromEnvironment('FIREBASE_WEB_VAPID_KEY');
+
+  /// Public Web Push VAPID key from Firebase Project Settings -> Cloud Messaging.
+  /// Override at build time via `--dart-define=FIREBASE_WEB_VAPID_KEY=...`.
+  static String get firebaseWebVapidKey =>
+      _firebaseWebVapidKey.isEmpty ? _defaultFirebaseWebVapidKey : _firebaseWebVapidKey;
 }

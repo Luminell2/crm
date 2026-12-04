@@ -177,7 +177,7 @@ docker compose exec app vendor/bin/pint --test
 # при первом запуске создайте БД тестов: docker compose exec -T pgsql psql -U crm -d postgres -c "CREATE DATABASE crm_test OWNER crm;"
 docker compose exec -e PGSQL_TEST_HOST=pgsql -e PGSQL_TEST_DATABASE=crm_test -e PGSQL_TEST_USERNAME=crm -e PGSQL_TEST_PASSWORD=secret app php artisan test --filter=PostgresConcurrencyTest
 
-# Flutter: 23 unit/widget-теста (модели, API-клиент, хранилище токена, экраны, push)
+# Flutter: 24 unit/widget-теста (модели, API-клиент, хранилище токена, экраны, push)
 cd mobile && dart format --output=none --set-exit-if-changed lib test && flutter analyze && flutter test
 
 # контрактный тест Flutter-клиента против запущенного backend с демо-данными
@@ -219,7 +219,7 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 | Переменная | Пример |
 | --- | --- |
 | `WEB_API_BASE_URL` | `https://api.crm.example.com/api` |
-| `FIREBASE_WEB_VAPID_KEY` | Web Push certificate key из Firebase (опционально, для web-пушей) |
+| `FIREBASE_WEB_VAPID_KEY` | Переопределение Web Push VAPID-ключа из Firebase (опционально; дефолт для `crm-cbbab` уже прописан в `mobile/lib/config.dart`) |
 | `PORTAINER_WEBHOOK_URL` | URL webhook стека (masked, protected) |
 | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Production-keystore Android (base64 + пароли, опционально `REQUIRE_RELEASE_SIGNING=true`) |
 
@@ -231,7 +231,7 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 2. Stacks → Add stack → **Repository**: URL этого репозитория, compose path `deploy/portainer-stack.yml`.
 3. В **GitOps updates** выбрать механизм **Webhook** и включить **Re-pull image**. Полученный URL записать в `PORTAINER_WEBHOOK_URL` в GitLab. В документации Portainer это описано для Git-стеков без пометки о редакции, а webhook стека из web-редактора помечен как Business Edition. Проверьте, что пункт есть в вашей версии.
 4. Заполнить Environment variables из `deploy/stack.env.example`: `APP_KEY` (получить через `docker run --rm --entrypoint "" <registry>/backend php artisan key:generate --show`), пароли БД и MinIO, SMTP, домены.
-5. Поставить перед стеком reverse-proxy с TLS: `crm.example.com` → `web:8080`, `api.crm.example.com` → `app:8080`. В `TRUSTED_PROXIES` указать адрес или подсеть прокси и не открывать `APP_PORT` наружу в обход прокси.
+5. Поставить перед стеком reverse-proxy с TLS (`crm.example.com` → `web:8080`, `api.crm.example.com` → `app:8080`). Готовый конфиг лежит в `deploy/Caddyfile` (`WEB_DOMAIN=crm.example.com API_DOMAIN=api.crm.example.com caddy run --config deploy/Caddyfile`). В `TRUSTED_PROXIES` указать адрес или подсеть прокси и не открывать `APP_PORT` наружу в обход прокси.
 
 Миграции применяются автоматически при старте контейнера `app`. Первого администратора можно создать так: `docker exec -it <app> php artisan tinker`, затем `User::create([...'role' => 'admin'])`, или сидером на тестовом стенде.
 
@@ -243,7 +243,7 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 
 ## Что не сделано / на что обратить внимание
 
-- **Web Push и iOS APNs для FCM.** Клиент и бэкенд FCM настроены (`google-services.json`, `GoogleService-Info.plist`, `firebase_options.dart`, `firebase-messaging-sw.js`, `FcmChannel`), для пушей в браузере нужно передать `FIREBASE_WEB_VAPID_KEY` в сборку `web`, а для реальных iPhone — загрузить APNs Auth Key (`.p8`) из Apple Developer в Firebase → Cloud Messaging.
-- **Боевой keystore Android.** Конфигурация подписи и CI-переменные готовы (`mobile/android/key.properties.example`, `ANDROID_KEYSTORE_*`), но для публикации в стор нужно сгенерировать свой `.jks` и передать его в `key.properties` или переменные GitLab CI (без них срабатывает fallback на debug-подпись, если не задан `REQUIRE_RELEASE_SIGNING=true`).
-- **HTTPS для WebCrypto на веб.** В браузере `flutter_secure_storage` использует WebCrypto API и требует HTTPS (или `localhost`), поэтому в продакшене веб-приложение должно идти за TLS-прокси.
-- **Образ MinIO.** Официальные `minio/minio` больше не публикуются на Docker Hub, поэтому используется закреплённая версия community-сборки `pgsty/minio`. Её можно заменить своим зеркалом через `MINIO_IMAGE` / `MC_IMAGE`.
+- **iOS APNs для нативных пушей FCM.** Клиент, Web Push (публичный VAPID-ключ для `crm-cbbab` в `mobile/lib/config.dart`) и бэкенд FCM настроены (`google-services.json`, `GoogleService-Info.plist`, `firebase_options.dart`, `firebase-messaging-sw.js`, `FcmChannel`). Для нативных пушей на реальных iPhone нужен платный Apple Developer Program: загрузить APNs Auth Key (`.p8`) в Firebase → Cloud Messaging и включить capability Push Notifications в Xcode (бесплатная альтернатива на iOS 16.4+ — Web Push через PWA «На экран „Домой“» по HTTPS).
+- **Боевой keystore Android.** Keystore и CI-переменные настроены (`REQUIRE_RELEASE_SIGNING=true`, `ANDROID_KEYSTORE_*` в GitLab CI, `mobile/android/key.properties` локально без попадания в git). Для сборки боевого APK осталось задать `WEB_API_BASE_URL` в GitLab CI, когда появится домен API.
+- **Домен, сервер (HTTPS) и SMTP до продакшена.** Конфиги `deploy/portainer-stack.yml`, `deploy/Caddyfile` (TLS нужен в браузере для WebCrypto в `flutter_secure_storage` и для Web Push) и `deploy/stack.env.example` готовы; как только появятся домен, VPS с Portainer и реальный SMTP, нужно заполнить `APP_URL`, `FRONTEND_URL`, `MAIL_*` в Portainer и задать `WEB_API_BASE_URL` / `PORTAINER_WEBHOOK_URL` в GitLab CI.
+- **Образ MinIO.** Образы `pgsty/minio` и `pgsty/mc` перелиты в GitLab Container Registry проекта (`${REGISTRY_IMAGE}/minio` и `${REGISTRY_IMAGE}/mc`), и `deploy/portainer-stack.yml` по умолчанию использует именно это зеркало; локальный `docker-compose.yml` для работы без авторизации в registry оставлен на `pgsty/minio` (оба переопределяются через `MINIO_IMAGE` / `MC_IMAGE`).
