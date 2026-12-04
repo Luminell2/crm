@@ -98,18 +98,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
-        title: const PageTitle('Уведомления'),
-        actions: [
-          if (unread > 0)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: TextButton.icon(
-                onPressed: _readAll,
-                icon: const Icon(Icons.done_all, size: 18),
-                label: const Text('Прочитать все'),
-              ),
-            ),
-        ],
+        title: PageTitle(
+          'Уведомления',
+          trailing: unread > 0
+              ? TextButton.icon(
+                  onPressed: _readAll,
+                  icon: const Icon(Icons.done_all, size: 18),
+                  label: const Text('Прочитать все'),
+                )
+              : null,
+        ),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -123,16 +121,28 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       hint: 'Здесь появятся назначения, напоминания о сроках и комментарии',
                       icon: Icons.notifications_none,
                     )
-                  : ListView.builder(
+                  : ListView(
                       padding: const EdgeInsets.fromLTRB(0, 16, 0, 32),
-                      itemCount: _items.length,
-                      itemBuilder: (context, i) => Readable(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: _NotificationCard(_items[i], onTap: () => _open(_items[i])),
-                        ),
-                      ),
+                      children: [
+                        for (final (label, items) in groupByDay(_items, at: (n) => n.createdAt))
+                          Readable(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SectionHeader(label, count: items.length),
+                                  for (final n in items)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: _NotificationCard(n, timeOnly: label != olderLabel, onTap: () => _open(n)),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
             ),
     );
@@ -140,10 +150,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 }
 
 class _NotificationCard extends StatelessWidget {
-  const _NotificationCard(this.n, {required this.onTap});
+  const _NotificationCard(this.n, {required this.onTap, this.timeOnly = false});
 
   final AppNotification n;
   final VoidCallback onTap;
+
+  /// Under a "Сегодня"/"Вчера" header the day is already said.
+  final bool timeOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -174,6 +187,8 @@ class _NotificationCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  // Time and unread dot stay on the first line when the title wraps.
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: Text(
@@ -184,10 +199,18 @@ class _NotificationCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (n.createdAt != null) Text(formatDue(n.createdAt!), style: metaStyle(context, size: 12)),
+                    if (n.createdAt != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          timeOnly ? formatTime(n.createdAt!) : formatDue(n.createdAt!),
+                          style: metaStyle(context, size: 12),
+                        ),
+                      ),
                     if (!n.isRead) ...[
                       const SizedBox(width: 8),
                       Container(
+                        margin: const EdgeInsets.only(top: 6),
                         width: 8,
                         height: 8,
                         decoration: BoxDecoration(color: theme.colorScheme.primary, shape: BoxShape.circle),

@@ -17,6 +17,28 @@ String formatDue(DateTime due, {DateTime? now}) {
   };
 }
 
+String formatTime(DateTime d) => DateFormat.Hm('ru').format(d);
+
+/// Groups a newest-first feed into "Сегодня", "Вчера" and "Раньше", keeping order.
+List<(String, List<T>)> groupByDay<T>(List<T> items, {required DateTime? Function(T) at, DateTime? now}) {
+  final today = _dayIndex(now ?? DateTime.now());
+  final groups = <(String, List<T>)>[];
+  for (final item in items) {
+    final d = at(item);
+    final days = d == null ? 2 : today - _dayIndex(d);
+    final label = days <= 0
+        ? 'Сегодня'
+        : days == 1
+        ? 'Вчера'
+        : olderLabel;
+    if (groups.isEmpty || groups.last.$1 != label) groups.add((label, <T>[]));
+    groups.last.$2.add(item);
+  }
+  return groups;
+}
+
+const olderLabel = 'Раньше';
+
 String formatSize(int bytes) {
   if (bytes < 1024) return '$bytes Б';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} КБ';

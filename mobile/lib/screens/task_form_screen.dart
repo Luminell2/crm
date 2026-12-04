@@ -5,6 +5,7 @@ import '../api/api_client.dart';
 import '../models/models.dart';
 import '../state/session.dart';
 import '../util/file_pick.dart';
+import '../theme.dart';
 import '../util/format.dart';
 import '../widgets/states.dart';
 import '../widgets/surface.dart';
@@ -148,22 +149,77 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
 
   String? _err(String field) => _fieldErrors[field]?.first;
 
+  Widget _saveBar() {
+    final c = CrmColors.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: c.card,
+        border: Border(top: BorderSide(color: c.border)),
+      ),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Readable(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _assigneeId == null && _teamId != null ? 'Задачу сможет взять любой участник команды' : '',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  key: const Key('task-form-save'),
+                  onPressed: _saving || _loading ? null : _save,
+                  icon: Icon(_editing ? Icons.check_rounded : Icons.add_rounded, size: 18),
+                  label: Text(_editing ? 'Сохранить' : 'Создать задачу'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// One tap for the usual deadlines; the picker stays for anything else.
+  Widget _duePresets() {
+    final now = DateTime.now();
+    DateTime at18(int days) => DateTime(now.year, now.month, now.day + days, 18);
+    final presets = [
+      if (now.isBefore(at18(0))) ('Сегодня 18:00', at18(0)),
+      ('Завтра 18:00', at18(1)),
+      ('Через 3 дня', at18(3)),
+      ('Через неделю', at18(7)),
+    ];
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final (label, value) in presets)
+          ChoiceChip(
+            label: Text(label),
+            selected: _due == value,
+            showCheckmark: false,
+            onSelected: (_) => setState(() => _due = value),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(_editing ? 'Изменить задачу' : 'Новая задача'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilledButton(
-              key: const Key('task-form-save'),
-              onPressed: _saving || _loading ? null : _save,
-              child: Text(_editing ? 'Сохранить' : 'Создать'),
-            ),
-          ),
-        ],
+        bottom: _saving
+            ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2))
+            : null,
       ),
+      // At the end of the form where the eye finishes, not in the far window corner.
+      bottomNavigationBar: _saveBar(),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -187,7 +243,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_saving) const LinearProgressIndicator(),
+                        const SectionHeader('Что сделать'),
                         TextFormField(
                           controller: _title,
                           decoration: InputDecoration(labelText: 'Название', errorText: _err('title')),
@@ -200,7 +256,8 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                           maxLines: 10,
                           decoration: const InputDecoration(labelText: 'Подробное описание', alignLabelWithHint: true),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 28),
+                        const SectionHeader('Кто и когда'),
                         DropdownButtonFormField<int?>(
                           initialValue: _assigneeId,
                           isExpanded: true,
@@ -225,7 +282,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                             errorText: _err('team_id'),
                           ),
                           items: [
-                            const DropdownMenuItem(value: null, child: Text('—')),
+                            const DropdownMenuItem(value: null, child: Text('Без команды')),
                             for (final t in _teams) DropdownMenuItem(value: t.id, child: Text(t.name)),
                           ],
                           onChanged: (v) => setState(() => _teamId = v),
@@ -247,6 +304,8 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                             ),
                           ),
                         ),
+                        const SizedBox(height: 10),
+                        _duePresets(),
                         const SizedBox(height: 16),
                         Text('Приоритет', style: Theme.of(context).textTheme.labelLarge),
                         const SizedBox(height: 8),
@@ -258,22 +317,19 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                           showSelectedIcon: false,
                           onSelectionChanged: (s) => setState(() => _priority = s.first),
                         ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _editing ? 'Добавить файлы (${_files.length})' : 'Файлы и скриншоты (${_files.length})',
-                                style: Theme.of(context).textTheme.labelLarge,
-                              ),
-                            ),
-                            TextButton.icon(
-                              onPressed: _addFiles,
-                              icon: const Icon(Icons.attach_file),
-                              label: const Text('Добавить'),
-                            ),
-                          ],
+                        const SizedBox(height: 28),
+                        SectionHeader(
+                          _editing ? 'Добавить файлы' : 'Файлы и скриншоты',
+                          count: _files.isEmpty ? null : _files.length,
+                          action: _files.isEmpty
+                              ? null
+                              : TextButton.icon(
+                                  onPressed: _addFiles,
+                                  icon: const Icon(Icons.attach_file, size: 18),
+                                  label: const Text('Добавить'),
+                                ),
                         ),
+                        if (_files.isEmpty) _AttachArea(onTap: _addFiles),
                         for (final (i, f) in _files.indexed)
                           ListTile(
                             contentPadding: EdgeInsets.zero,
@@ -291,6 +347,47 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// Empty-state target for attachments: the whole area opens the file picker.
+class _AttachArea extends StatelessWidget {
+  const _AttachArea({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = CrmColors.of(context);
+    return HoverCard(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(Icons.attach_file, size: 19, color: theme.colorScheme.onPrimaryContainer),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Прикрепить файлы', style: theme.textTheme.titleSmall),
+                const SizedBox(height: 2),
+                Text('Скриншоты, документы, архивы', style: theme.textTheme.bodySmall?.copyWith(color: c.muted)),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

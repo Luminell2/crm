@@ -54,6 +54,22 @@ void main() {
     expect(formatSize(2048), '2 КБ');
   });
 
+  test('groups a feed by day, keeping order', () {
+    final now = DateTime(2026, 12, 10, 12);
+    final feed = [
+      DateTime(2026, 12, 10, 9),
+      DateTime(2026, 12, 10, 1),
+      DateTime(2026, 12, 9, 23),
+      DateTime(2026, 12, 1),
+      null,
+    ];
+    final groups = groupByDay(feed, at: (d) => d, now: now);
+    expect([for (final g in groups) g.$1], ['Сегодня', 'Вчера', 'Раньше']);
+    expect(groups[0].$2, [DateTime(2026, 12, 10, 9), DateTime(2026, 12, 10, 1)]);
+    expect(groups[2].$2, [DateTime(2026, 12, 1), null]);
+    expect(formatTime(DateTime(2026, 12, 10, 9, 5)), '09:05');
+  });
+
   test('reads task id from e-mail deep link', () {
     expect(taskIdFromRoute('/tasks/42'), 42);
     expect(taskIdFromRoute('/'), isNull);
