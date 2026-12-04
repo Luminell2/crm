@@ -241,7 +241,7 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 
 Веб-сборка Flutter отдаётся с `Cache-Control: no-cache`: у её файлов нет хэша в имени, и с долгим кэшем браузеры оставались бы на старой версии после деплоя. Токен авторизации во Flutter хранится через `flutter_secure_storage` (Keychain / Android Keystore, `android:allowBackup="false"`). При откате транзакции создания или загрузки файлов объекты удаляются из S3 автоматически, а брошенные временные загрузки админки в `tasks/uploads/` очищаются lifecycle-правилом MinIO через 1 день.
 
-## Что не сделано / на что обратить внимание
+## Заметки для выкатки в продакшен
 
 - **iOS APNs для нативных пушей FCM.** Клиент, Web Push (публичный VAPID-ключ для `crm-cbbab` в `mobile/lib/config.dart`) и бэкенд FCM настроены (`google-services.json`, `GoogleService-Info.plist`, `firebase_options.dart`, `firebase-messaging-sw.js`, `FcmChannel`). Для нативных пушей на реальных iPhone нужен платный Apple Developer Program: загрузить APNs Auth Key (`.p8`) в Firebase → Cloud Messaging и включить capability Push Notifications в Xcode (бесплатная альтернатива на iOS 16.4+ — Web Push через PWA «На экран „Домой“» по HTTPS).
 - **Боевой keystore Android.** Keystore и CI-переменные настроены (`REQUIRE_RELEASE_SIGNING=true`, `ANDROID_KEYSTORE_*` в GitLab CI, `mobile/android/key.properties` локально без попадания в git). Для сборки боевого APK осталось задать `WEB_API_BASE_URL` в GitLab CI, когда появится домен API.
