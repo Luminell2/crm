@@ -100,10 +100,25 @@ class SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          Text(title, style: theme.textTheme.titleSmall?.copyWith(color: color)),
-          if (count != null) ...[const SizedBox(width: 6), Text('$count', style: monoStyle(context, color: color))],
-          const Spacer(),
-          ?action,
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(color: color),
+                  ),
+                ),
+                if (count != null) ...[
+                  const SizedBox(width: 6),
+                  Text('$count', style: monoStyle(context, color: color)),
+                ],
+              ],
+            ),
+          ),
+          if (action != null) ...[const SizedBox(width: 8), action!],
         ],
       ),
     );

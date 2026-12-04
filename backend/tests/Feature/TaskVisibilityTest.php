@@ -49,11 +49,20 @@ class TaskVisibilityTest extends TestCase
     {
         ['manager' => $m, 'alice' => $alice] = $this->org();
         $report = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => 'Quarterly Report']);
+        $pct = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => 'Discount 50%']);
+        Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => 'Discount 500']);
+        $under = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => 'sprint_1']);
+        Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => 'sprintX1']);
         Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => 'Fix login']);
 
         $this->actingAs($alice)->getJson('/api/tasks?search=quarterly')
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $report->id);
-        $this->getJson('/api/tasks?search=%25')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/tasks?search=%25')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $pct->id);
+        $this->getJson('/api/tasks?search=50%25')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $pct->id);
+        $this->getJson('/api/tasks?search=sprint_1')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $under->id);
     }
 
     public function test_employee_cannot_download_files_of_someone_elses_task(): void

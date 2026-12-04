@@ -42,6 +42,8 @@ class ListTasks extends ListRecords
             'shared' => Tab::make('Общие, не взяты')
                 ->modifyQueryUsing($shared)
                 ->badge($count($shared) ?: null),
+            'done' => Tab::make('Выполненные')
+                ->modifyQueryUsing(fn (Builder $query) => $query->where('status', TaskStatus::Done)),
         ];
     }
 }

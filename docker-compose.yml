@@ -90,7 +90,8 @@ services:
         condition: service_healthy
     entrypoint: ["/bin/sh", "-c"]
     command:
-      - mc alias set local http://minio:9000 crm crm-secret-key && mc mb --ignore-existing local/crm-files && mc anonymous set none local/crm-files
+      - |
+        mc alias set local http://minio:9000 crm crm-secret-key && mc mb --ignore-existing local/crm-files && mc anonymous set none local/crm-files && case "$$(mc ilm rule ls local/crm-files 2>/dev/null)" in *tasks/uploads/*) ;; *) mc ilm rule add --prefix 'tasks/uploads/' --expire-days 1 local/crm-files ;; esac
 
   mailpit:
     image: axllent/mailpit:latest

@@ -57,7 +57,8 @@ class TasksNeedingAttention extends TableWidget
                     ->label('Срок')
                     ->dateTime('d.m.Y H:i')
                     ->color(fn (Task $record) => $record->isOverdue() ? 'danger' : null)
-                    ->icon(fn (Task $record) => $record->isOverdue() ? 'heroicon-m-exclamation-triangle' : null),
+                    ->icon(fn (Task $record) => $record->isOverdue() ? 'heroicon-m-exclamation-triangle' : null)
+                    ->iconColor(fn (Task $record) => $record->isOverdue() ? 'danger' : null),
             ]);
     }
 }

@@ -23,8 +23,9 @@ class TaskStatsOverview extends StatsOverviewWidget
         $tab = fn (string $key) => TaskResource::getUrl('index', ['tab' => $key]);
 
         return [
-            Stat::make('Открытые задачи', $visible()->open()->count())
+            Stat::make('Открытые', $visible()->open()->count())
                 ->icon(Heroicon::OutlinedClipboardDocumentList)
+                ->description('Активные сейчас')
                 ->url($tab('open')),
             Stat::make('Просрочены', $visible()->open()->where('due_at', '<', now())->count())
                 ->icon(Heroicon::OutlinedExclamationTriangle)
@@ -40,9 +41,11 @@ class TaskStatsOverview extends StatsOverviewWidget
                 ->icon(Heroicon::OutlinedUserGroup)
                 ->description('Ждут исполнителя из команды')
                 ->url($tab('shared')),
-            Stat::make('Выполнено за 7 дней', $visible()->where('status', TaskStatus::Done)->where('completed_at', '>=', now()->subDays(7))->count())
+            Stat::make('Выполнено', $visible()->where('status', TaskStatus::Done)->where('completed_at', '>=', now()->subDays(7))->count())
                 ->icon(Heroicon::OutlinedCheckCircle)
-                ->color('success'),
+                ->color('success')
+                ->description('За последние 7 дней')
+                ->url($tab('done')),
         ];
     }
 }

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\TaskStatus;
 use App\Models\Task;
+use App\Models\TaskAttachment;
 use App\Models\User;
 use App\Notifications\SharedTaskAvailable;
 use App\Notifications\TaskAssigned;
@@ -319,5 +320,59 @@ class TaskWorkflowTest extends TestCase
 
         $this->postJson("/api/notifications/{$id}/read")->assertOk();
         $this->getJson('/api/notifications')->assertJsonPath('meta.unread_count', 0);
+    }
+
+    public function test_api_task_creation_and_multi_upload_delete_s3_files_on_rollback(): void
+    {
+        ['manager' => $m, 'alice' => $alice] = $this->org();
+
+        $seen = 0;
+        TaskAttachment::creating(function () use (&$seen): void {
+            if (++$seen === 2) {
+                throw new \RuntimeException('Simulated failure on second attachment');
+            }
+        });
+
+        try {
+            $this->actingAs($m)->post('/api/tasks', [
+                'title' => 'Откат задачи',
+                'assignee_id' => $alice->id,
+                'priority' => 'medium',
+                'due_at' => now()->addDay()->toIso8601String(),
+                'attachments' => [
+                    UploadedFile::fake()->image('one.png'),
+                    UploadedFile::fake()->image('two.png'),
+                ],
+            ], ['Accept' => 'application/json'])->assertStatus(500);
+        } finally {
+            TaskAttachment::flushEventListeners();
+        }
+
+        $this->assertSame(0, Task::count());
+        $this->assertSame(0, TaskAttachment::count());
+        $this->assertSame([], Storage::disk('s3')->allFiles());
+
+        // Multi-file upload on existing task is also transactional across DB and S3.
+        $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id]);
+        $seen = 0;
+        TaskAttachment::creating(function () use (&$seen): void {
+            if (++$seen === 2) {
+                throw new \RuntimeException('Simulated failure on second upload');
+            }
+        });
+
+        try {
+            $this->actingAs($alice)->post("/api/tasks/{$task->id}/attachments", [
+                'files' => [
+                    UploadedFile::fake()->create('first.pdf', 10),
+                    UploadedFile::fake()->create('second.pdf', 10),
+                ],
+            ], ['Accept' => 'application/json'])->assertStatus(500);
+        } finally {
+            TaskAttachment::flushEventListeners();
+        }
+
+        $this->assertSame(0, TaskAttachment::count());
+        $this->assertSame([], Storage::disk('s3')->allFiles());
     }
 }

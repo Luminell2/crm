@@ -25,15 +25,27 @@ class TaskAttachmentService
             throw new \RuntimeException("Could not store file on disk [{$disk}].");
         }
 
-        return $task->attachments()->create([
-            'user_id' => $user?->id,
-            'kind' => $kind,
-            'disk' => $disk,
-            'path' => $path,
-            'original_name' => Str::limit($file->getClientOriginalName(), 250, ''),
-            'mime_type' => $file->getMimeType(),
-            'size' => $file->getSize(),
-        ]);
+        $connection = $task->getConnection();
+        if ($connection->transactionLevel() > 0) {
+            $connection->afterRollBack(function () use ($disk, $path): void {
+                Storage::disk($disk)->delete($path);
+            });
+        }
+
+        try {
+            return $task->attachments()->create([
+                'user_id' => $user?->id,
+                'kind' => $kind,
+                'disk' => $disk,
+                'path' => $path,
+                'original_name' => Str::limit($file->getClientOriginalName(), 250, ''),
+                'mime_type' => $file->getMimeType(),
+                'size' => $file->getSize(),
+            ]);
+        } catch (\Throwable $e) {
+            Storage::disk($disk)->delete($path);
+            throw $e;
+        }
     }
 
     /**
@@ -57,14 +69,36 @@ class TaskAttachmentService
         $target = "tasks/{$task->id}/{$kind->value}/".Str::uuid().($extension ? '.'.$extension : '');
         $storage->move($path, $target);
 
-        return $task->attachments()->create([
-            'user_id' => $user?->id,
-            'kind' => $kind,
-            'disk' => $disk,
-            'path' => $target,
-            'original_name' => Str::limit($originalName, 250, ''),
-            'mime_type' => $storage->mimeType($target) ?: null,
-            'size' => $storage->size($target),
-        ]);
+        $revert = function () use ($disk, $path, $target): void {
+            $storage = Storage::disk($disk);
+            if (! $storage->exists($target)) {
+                return;
+            }
+            if (! $storage->exists($path)) {
+                $storage->move($target, $path);
+            } else {
+                $storage->delete($target);
+            }
+        };
+
+        $connection = $task->getConnection();
+        if ($connection->transactionLevel() > 0) {
+            $connection->afterRollBack($revert);
+        }
+
+        try {
+            return $task->attachments()->create([
+                'user_id' => $user?->id,
+                'kind' => $kind,
+                'disk' => $disk,
+                'path' => $target,
+                'original_name' => Str::limit($originalName, 250, ''),
+                'mime_type' => $storage->mimeType($target) ?: null,
+                'size' => $storage->size($target),
+            ]);
+        } catch (\Throwable $e) {
+            $revert();
+            throw $e;
+        }
     }
 }

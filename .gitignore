@@ -3,3 +3,6 @@
 .taste-skill/
 *firebase-adminsdk*.json
 firebase-credentials*.json
+key.properties
+*.jks
+*.keystore

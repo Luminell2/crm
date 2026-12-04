@@ -82,17 +82,22 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
   }
 
   Future<void> _pickDue() async {
+    final now = DateTime.now();
+    final defaultLast = now.add(const Duration(days: 730));
     final date = await showDatePicker(
       context: context,
       initialDate: _due,
-      // An overdue task being edited keeps its past date selectable.
-      firstDate: _due.isBefore(DateTime.now()) ? _due : DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 730)),
+      // An overdue task being edited keeps its past date selectable; a far-future one extends lastDate.
+      firstDate: _due.isBefore(now) ? _due : now,
+      lastDate: _due.isAfter(defaultLast) ? _due : defaultLast,
     );
     if (date == null || !mounted) return;
     final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_due));
     if (time == null) return;
-    setState(() => _due = DateTime(date.year, date.month, date.day, time.hour, time.minute));
+    setState(() {
+      _due = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+      _fieldErrors.remove('due_at');
+    });
   }
 
   Future<void> _addFiles() async {
@@ -203,7 +208,10 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
             label: Text(label),
             selected: _due == value,
             showCheckmark: false,
-            onSelected: (_) => setState(() => _due = value),
+            onSelected: (_) => setState(() {
+              _due = value;
+              _fieldErrors.remove('due_at');
+            }),
           ),
       ],
     );
@@ -247,6 +255,9 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                         TextFormField(
                           controller: _title,
                           decoration: InputDecoration(labelText: 'Название', errorText: _err('title')),
+                          onChanged: (_) {
+                            if (_fieldErrors.containsKey('title')) setState(() => _fieldErrors.remove('title'));
+                          },
                           validator: (v) => (v == null || v.trim().isEmpty) ? 'Введите название' : null,
                         ),
                         const SizedBox(height: 16),
@@ -269,7 +280,11 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                             const DropdownMenuItem(value: null, child: Text('— не назначать (общая задача) —')),
                             for (final p in _people) DropdownMenuItem(value: p.id, child: Text(p.name)),
                           ],
-                          onChanged: (v) => setState(() => _assigneeId = v),
+                          onChanged: (v) => setState(() {
+                            _assigneeId = v;
+                            _fieldErrors.remove('assignee_id');
+                            _fieldErrors.remove('team_id');
+                          }),
                         ),
                         const SizedBox(height: 16),
                         DropdownButtonFormField<int?>(
@@ -285,10 +300,15 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                             const DropdownMenuItem(value: null, child: Text('Без команды')),
                             for (final t in _teams) DropdownMenuItem(value: t.id, child: Text(t.name)),
                           ],
-                          onChanged: (v) => setState(() => _teamId = v),
+                          onChanged: (v) => setState(() {
+                            _teamId = v;
+                            _fieldErrors.remove('team_id');
+                            _fieldErrors.remove('assignee_id');
+                          }),
                         ),
                         const SizedBox(height: 16),
                         InkWell(
+                          borderRadius: BorderRadius.circular(10),
                           onTap: _pickDue,
                           child: InputDecorator(
                             decoration: InputDecoration(
@@ -311,10 +331,17 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                         const SizedBox(height: 8),
                         SegmentedButton<TaskPriority>(
                           segments: [
-                            for (final p in TaskPriority.values) ButtonSegment(value: p, label: Text(p.label)),
+                            for (final p in TaskPriority.values)
+                              ButtonSegment(
+                                value: p,
+                                label: Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              ),
                           ],
                           selected: {_priority},
                           showSelectedIcon: false,
+                          style: const ButtonStyle(
+                            padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)),
+                          ),
                           onSelectionChanged: (s) => setState(() => _priority = s.first),
                         ),
                         const SizedBox(height: 28),

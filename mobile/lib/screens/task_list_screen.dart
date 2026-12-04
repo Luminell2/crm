@@ -22,14 +22,28 @@ const double _listWidth = 1080;
 bool _isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= 1024;
 
 /// Tabs: my tasks, team tasks anyone can take, and (for managers) everything visible.
-class TaskListScreen extends StatelessWidget {
-  const TaskListScreen({super.key});
+class TaskListScreen extends StatefulWidget {
+  const TaskListScreen({super.key, this.refreshTrigger = 0});
 
-  Future<void> _create(BuildContext context) async {
+  final int refreshTrigger;
+
+  @override
+  State<TaskListScreen> createState() => _TaskListScreenState();
+}
+
+class _TaskListScreenState extends State<TaskListScreen> {
+  int _revision = 0;
+
+  void _refreshAll() {
+    if (mounted) setState(() => _revision++);
+  }
+
+  Future<void> _create() async {
     final created = await Navigator.of(context).push<Task>(MaterialPageRoute(builder: (_) => const TaskFormScreen()));
-    if (created != null && context.mounted) {
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: created.id)));
-    }
+    if (created == null || !mounted) return;
+    _refreshAll();
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: created.id)));
+    if (mounted) _refreshAll();
   }
 
   @override
@@ -48,7 +62,7 @@ class TaskListScreen extends StatelessWidget {
             maxWidth: _listWidth,
             trailing: wide && user.canManageTasks
                 ? FilledButton.icon(
-                    onPressed: () => _create(context),
+                    onPressed: _create,
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('Новая задача'),
                   )
@@ -63,13 +77,21 @@ class TaskListScreen extends StatelessWidget {
           ),
         ),
         body: TabBarView(
-          children: [for (final t in tabs) TaskList(key: PageStorageKey(t.$1), scope: t.$1)],
+          children: [
+            for (final t in tabs)
+              TaskList(
+                key: PageStorageKey(t.$1),
+                scope: t.$1,
+                refreshTrigger: widget.refreshTrigger + _revision,
+                onChanged: _refreshAll,
+              ),
+          ],
         ),
         floatingActionButton: user.canManageTasks && !wide
             ? FloatingActionButton.extended(
                 icon: const Icon(Icons.add),
                 label: const Text('Новая задача'),
-                onPressed: () => _create(context),
+                onPressed: _create,
               )
             : null,
       ),
@@ -78,9 +100,11 @@ class TaskListScreen extends StatelessWidget {
 }
 
 class TaskList extends StatefulWidget {
-  const TaskList({super.key, required this.scope});
+  const TaskList({super.key, required this.scope, this.refreshTrigger = 0, this.onChanged});
 
   final String scope;
+  final int refreshTrigger;
+  final VoidCallback? onChanged;
 
   @override
   State<TaskList> createState() => _TaskListState();
@@ -88,6 +112,7 @@ class TaskList extends StatefulWidget {
 
 class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin {
   final List<Task> _tasks = [];
+  final _searchController = TextEditingController();
   TaskStatus? _status;
   bool _overdueOnly = false;
   String _search = '';
@@ -111,8 +136,17 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
   }
 
   @override
+  void didUpdateWidget(covariant TaskList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTrigger != widget.refreshTrigger) {
+      _load();
+    }
+  }
+
+  @override
   void dispose() {
     _searchDebounce?.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -123,6 +157,14 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
       setState(() => _search = value.trim());
       _load(reset: true);
     });
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    if (_search.isEmpty) return;
+    setState(() => _search = '');
+    _load(reset: true);
   }
 
   Future<void> _load({bool more = false, bool reset = false}) async {
@@ -170,7 +212,12 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
 
   Future<void> _open(Task task) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: task.id)));
-    if (mounted) _load();
+    if (!mounted) return;
+    if (widget.onChanged != null) {
+      widget.onChanged!();
+    } else {
+      _load();
+    }
   }
 
   void _setFilter({TaskStatus? status, bool clearStatus = false, bool? overdue}) {
@@ -185,19 +232,16 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
   Widget build(BuildContext context) {
     super.build(context);
     final wide = _isWide(context);
-    final filters = [
-      _StatusFilter(
-        value: _status,
-        onChanged: (s) => s == null ? _setFilter(clearStatus: true) : _setFilter(status: s),
-      ),
-      const SizedBox(width: 8),
-      FilterChip(
-        label: const Text('Просроченные'),
-        selected: _overdueOnly,
-        onSelected: (v) => _setFilter(overdue: v),
-      ),
-    ];
-    final search = _SearchField(onChanged: _onSearch);
+    final statusFilter = _StatusFilter(
+      value: _status,
+      onChanged: (s) => s == null ? _setFilter(clearStatus: true) : _setFilter(status: s),
+    );
+    final overdueChip = FilterChip(
+      label: const Text('Просроченные'),
+      selected: _overdueOnly,
+      onSelected: (v) => _setFilter(overdue: v),
+    );
+    final search = _SearchField(controller: _searchController, onChanged: _onSearch, onClear: _clearSearch);
     return Column(
       children: [
         Readable(
@@ -207,7 +251,9 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
             child: wide
                 ? Row(
                     children: [
-                      ...filters,
+                      statusFilter,
+                      const SizedBox(width: 8),
+                      overdueChip,
                       const Spacer(),
                       SizedBox(width: 280, child: search),
                     ],
@@ -217,7 +263,12 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
                     children: [
                       search,
                       const SizedBox(height: 10),
-                      Row(children: filters),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [statusFilter, overdueChip],
+                      ),
                     ],
                   ),
           ),
@@ -305,27 +356,45 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
 }
 
 class _SearchField extends StatelessWidget {
-  const _SearchField({required this.onChanged});
+  const _SearchField({required this.controller, required this.onChanged, required this.onClear});
 
+  final TextEditingController controller;
   final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
 
   @override
-  Widget build(BuildContext context) => TextField(
-    onChanged: onChanged,
-    textInputAction: TextInputAction.search,
-    decoration: InputDecoration(
-      hintText: 'Поиск по названию',
-      isDense: true,
-      prefixIcon: Icon(Icons.search, size: 20, color: CrmColors.of(context).muted),
-      prefixIconConstraints: const BoxConstraints(minWidth: 40),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final muted = CrmColors.of(context).muted;
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) => TextField(
+        key: const Key('task-search-field'),
+        controller: controller,
+        onChanged: onChanged,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: 'Поиск по названию',
+          isDense: true,
+          prefixIcon: Icon(Icons.search, size: 20, color: muted),
+          prefixIconConstraints: const BoxConstraints(minWidth: 40),
+          suffixIcon: value.text.isEmpty
+              ? null
+              : IconButton(
+                  key: const Key('task-search-clear'),
+                  tooltip: 'Очистить',
+                  icon: Icon(Icons.close, size: 18, color: muted),
+                  onPressed: onClear,
+                ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Fixed column widths shared by the header and every row of [_TaskTable].
 const double _colStatus = 132;
 const double _colPriority = 116;
-const double _colAssignee = 190;
+const double _colAssignee = 204;
 const double _colDue = 124;
 const EdgeInsets _rowPadding = EdgeInsets.symmetric(horizontal: 16);
 
@@ -445,29 +514,32 @@ class _TaskRow extends StatelessWidget {
             ),
             SizedBox(
               width: _colAssignee,
-              child: task.isShared || who == null
-                  ? Row(
-                      children: [
-                        Icon(Icons.groups_outlined, size: 18, color: theme.colorScheme.primary),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            task.team != null ? 'Общая · ${task.team!.name}' : 'Общая',
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary),
+              child: Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: task.isShared || who == null
+                    ? Row(
+                        children: [
+                          Icon(Icons.groups_outlined, size: 18, color: theme.colorScheme.primary),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              task.team != null ? 'Общая · ${task.team!.name}' : 'Общая',
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary),
+                            ),
                           ),
-                        ),
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        Avatar(who, size: 22),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(who, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
-                        ),
-                      ],
-                    ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Avatar(who, size: 22),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(who, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                          ),
+                        ],
+                      ),
+              ),
             ),
             SizedBox(
               width: _colDue,
@@ -604,17 +676,28 @@ class TaskCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              StatusPill(task.status),
-              const SizedBox(width: 10),
-              PriorityMark(task.priority),
-              if (task.isShared) ...[
-                const SizedBox(width: 10),
-                Icon(Icons.groups_outlined, size: 16, color: theme.colorScheme.primary),
-                const SizedBox(width: 3),
-                Text('Общая', style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.primary)),
-              ],
-              const Spacer(),
+              Expanded(
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    StatusPill(task.status),
+                    PriorityMark(task.priority),
+                    if (task.isShared)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.groups_outlined, size: 16, color: theme.colorScheme.primary),
+                          const SizedBox(width: 3),
+                          Text('Общая', style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.primary)),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
               if (task.commentsCount > 0) _Counter(Icons.chat_bubble_outline, task.commentsCount),
               if (task.attachmentsCount > 0) _Counter(Icons.attach_file, task.attachmentsCount),
             ],

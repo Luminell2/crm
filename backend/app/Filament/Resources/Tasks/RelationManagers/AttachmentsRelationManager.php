@@ -44,7 +44,7 @@ class AttachmentsRelationManager extends RelationManager
                 FileUpload::make('path')
                     ->label('Файл')
                     ->disk(config('crm.attachments_disk'))
-                    ->directory(fn () => 'tasks/'.$this->getOwnerRecord()->getKey().'/uploads')
+                    ->directory('tasks/uploads')
                     ->visibility('private')
                     ->preventFilePathTampering()
                     ->storeFileNamesIn('original_name')

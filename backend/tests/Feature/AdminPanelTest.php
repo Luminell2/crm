@@ -23,6 +23,7 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Notifications\Livewire\DatabaseNotifications;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -80,7 +81,17 @@ class AdminPanelTest extends TestCase
         $this->actingAs($m);
 
         $this->get('/admin')->assertOk();
-        Livewire::test(TaskStatsOverview::class)->assertSee('Открытые задачи')->assertSee('Просрочены');
+        Livewire::test(TaskStatsOverview::class)
+            ->assertSee('Открытые')
+            ->assertSee('Просрочены')
+            ->assertSee('На проверке')
+            ->assertSee('Общие, не взяты')
+            ->assertSee('Выполнено')
+            ->assertSeeHtml('tab=open')
+            ->assertSeeHtml('tab=overdue')
+            ->assertSeeHtml('tab=review')
+            ->assertSeeHtml('tab=shared')
+            ->assertSeeHtml('tab=done');
         $this->get("/admin/tasks/{$task->id}")->assertOk()->assertSee('Видимая задача');
         $this->get("/admin/tasks/{$task->id}/edit")->assertOk();
 
@@ -203,18 +214,47 @@ class AdminPanelTest extends TestCase
         $later = $make(['status' => TaskStatus::New, 'due_at' => now()->addWeek()]);
         $done = $make(['status' => TaskStatus::Done, 'due_at' => now()->subDay()]);
         $shared = $make(['assignee_id' => null, 'team_id' => $team->id, 'status' => TaskStatus::New, 'due_at' => now()->addWeek()]);
+        $trashed = $make(['status' => TaskStatus::OnReview, 'due_at' => now()->subHour()]);
+        $trashed->delete();
         $foreign = Task::factory()->create(['assignee_id' => $out->id, 'status' => TaskStatus::OnReview, 'due_at' => now()->subHour()]);
         $this->actingAs($m);
 
         $tab = fn (string $key) => Livewire::withQueryParams(['tab' => $key])->test(ListTasks::class);
-        $tab('overdue')->assertCanSeeTableRecords([$overdue])->assertCanNotSeeTableRecords([$review, $later, $done, $shared, $foreign]);
-        $tab('review')->assertCanSeeTableRecords([$review])->assertCanNotSeeTableRecords([$overdue, $later, $foreign]);
-        $tab('shared')->assertCanSeeTableRecords([$shared])->assertCanNotSeeTableRecords([$overdue, $review, $later]);
-        $tab('open')->assertCanSeeTableRecords([$overdue, $review, $later, $shared])->assertCanNotSeeTableRecords([$done, $foreign]);
+        $tab('overdue')->assertCanSeeTableRecords([$overdue])->assertCanNotSeeTableRecords([$review, $later, $done, $shared, $foreign, $trashed]);
+        $tab('review')->assertCanSeeTableRecords([$review])->assertCanNotSeeTableRecords([$overdue, $later, $foreign, $trashed]);
+        $tab('shared')->assertCanSeeTableRecords([$shared])->assertCanNotSeeTableRecords([$overdue, $review, $later, $trashed]);
+        $tab('open')->assertCanSeeTableRecords([$overdue, $review, $later, $shared])->assertCanNotSeeTableRecords([$done, $foreign, $trashed]);
+        $tab('done')->assertCanSeeTableRecords([$done])->assertCanNotSeeTableRecords([$overdue, $review, $later, $shared, $foreign, $trashed]);
+
+        $tabs = $tab('all')->instance()->getTabs();
+        $this->assertSame('1', $tabs['overdue']->getBadge());
+        $this->assertSame('1', $tabs['review']->getBadge());
+        $this->assertSame('1', $tabs['shared']->getBadge());
 
         Livewire::test(TasksNeedingAttention::class)
             ->assertCanSeeTableRecords([$overdue, $review])
-            ->assertCanNotSeeTableRecords([$later, $done, $shared, $foreign]);
+            ->assertCanNotSeeTableRecords([$later, $done, $shared, $foreign, $trashed]);
+    }
+
+    public function test_attention_widget_limits_to_ten_tasks_ordered_by_due_date(): void
+    {
+        ['manager' => $m, 'alice' => $alice] = $this->org();
+        $tasks = collect(range(1, 12))->map(fn (int $i) => Task::factory()->create([
+            'creator_id' => $m->id,
+            'assignee_id' => $alice->id,
+            'status' => TaskStatus::InProgress,
+            'due_at' => now()->subHours(20 - $i),
+        ]));
+        $this->actingAs($m);
+
+        $widget = Livewire::test(TasksNeedingAttention::class)
+            ->assertCanSeeTableRecords($tasks->take(10))
+            ->assertCanNotSeeTableRecords($tasks->skip(10));
+
+        $this->assertSame(
+            $tasks->take(10)->pluck('id')->all(),
+            $widget->instance()->getTableRecords()->pluck('id')->all(),
+        );
     }
 
     public function test_task_notifications_show_in_panel_bell_and_keep_api_shape(): void
@@ -269,5 +309,27 @@ class AdminPanelTest extends TestCase
             ->assertSee('Отчёт');
         // The API feed keeps the raw text; Flutter renders it as plain text.
         $this->assertStringContainsString('<a href=', $data['message']);
+    }
+
+    public function test_panel_register_reverts_moved_s3_files_when_transaction_rolls_back(): void
+    {
+        ['manager' => $m, 'alice' => $alice] = $this->org();
+        Storage::disk('s3')->put('tasks/uploads/valid.png', 'png-bytes');
+        $service = app(TaskAttachmentService::class);
+
+        try {
+            DB::transaction(function () use ($m, $alice, $service): void {
+                $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id]);
+                $service->register($task, 'tasks/uploads/valid.png', 'valid.png', $m, AttachmentKind::Attachment);
+                // Second file missing causes transaction rollback.
+                $service->register($task, 'tasks/uploads/missing.png', 'missing.png', $m, AttachmentKind::Attachment);
+            });
+            $this->fail('Expected ValidationException');
+        } catch (ValidationException) {
+            // expected
+        }
+
+        $this->assertSame(0, Task::count());
+        $this->assertSame(['tasks/uploads/valid.png'], Storage::disk('s3')->allFiles());
     }
 }

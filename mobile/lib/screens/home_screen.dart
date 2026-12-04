@@ -30,6 +30,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// switches between bottom bar and side rail.
   final _pagesKey = GlobalKey();
   int _unread = 0;
+  int _tasksRefresh = 0;
   int _notificationsRefresh = 0;
   Timer? _poll;
   StreamSubscription<PushNotificationEvent>? _fgSub;
@@ -97,8 +98,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _openTask(int taskId) {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: taskId)));
+  Future<void> _openTask(int taskId) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: taskId)));
+    if (mounted) {
+      setState(() => _tasksRefresh++);
+      _refreshUnread();
+    }
   }
 
   Future<void> _refreshUnread() async {
@@ -111,7 +116,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _select(int i) {
-    setState(() => _tab = i);
+    setState(() {
+      _tab = i;
+      if (i == 1) _notificationsRefresh++;
+    });
     _refreshUnread();
   }
 
@@ -127,8 +135,14 @@ class _HomeScreenState extends State<HomeScreen> {
       key: _pagesKey,
       index: _tab,
       children: [
-        const TaskListScreen(),
-        NotificationsScreen(onChanged: _refreshUnread, refreshTrigger: _notificationsRefresh),
+        TaskListScreen(refreshTrigger: _tasksRefresh),
+        NotificationsScreen(
+          onChanged: _refreshUnread,
+          onTaskVisited: () {
+            if (mounted) setState(() => _tasksRefresh++);
+          },
+          refreshTrigger: _notificationsRefresh,
+        ),
         const ProfileScreen(),
       ],
     );

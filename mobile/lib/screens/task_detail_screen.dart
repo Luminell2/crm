@@ -244,7 +244,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                       height: 8,
                       decoration: BoxDecoration(color: statusColor(s, context), shape: BoxShape.circle),
                     ),
-                    onPressed: () => _setStatus(s),
+                    onPressed: _busy ? null : () => _setStatus(s),
                     child: Text(s.label),
                   ),
               ],
@@ -442,8 +442,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       ),
       child: SafeArea(
         child: Padding(
-          padding: EdgeInsets.fromLTRB(12, 10, 8, 10 + MediaQuery.viewInsetsOf(context).bottom),
+          padding: EdgeInsets.only(top: 10, bottom: 10 + MediaQuery.viewInsetsOf(context).bottom),
           child: Readable(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
                 Expanded(
@@ -509,7 +510,7 @@ class _WorkflowSteps extends StatelessWidget {
             // On phones four labels collide; the current one is enough next to the status pill.
             final compact = box.maxWidth < 420;
             return SizedBox(
-              height: 18,
+              height: MediaQuery.textScalerOf(context).scale(20),
               child: Stack(
                 children: [
                   for (var i = 0; i < _steps.length; i++)

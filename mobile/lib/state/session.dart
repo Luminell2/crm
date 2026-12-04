@@ -1,24 +1,25 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_client.dart';
 import '../api/crm_api.dart';
 import '../models/models.dart';
 import '../services/push_service.dart';
+import 'token_store.dart';
 
 /// Holds the logged-in user and token; screens listen to it to switch between
 /// the login screen and the app.
 class Session extends ChangeNotifier {
-  Session(this.api, {PushService? push}) : push = push ?? NoopPushService() {
+  Session(this.api, {PushService? push, TokenStore? tokenStore})
+    : push = push ?? NoopPushService(),
+      _tokenStore = tokenStore ?? SecureTokenStore() {
     api.client.onUnauthorized = _expire;
   }
 
-  static const _tokenKey = 'auth_token';
-
   final CrmApi api;
   final PushService push;
+  final TokenStore _tokenStore;
   User? user;
   bool restoring = true;
   bool pushRegistered = false;
@@ -29,13 +30,14 @@ class Session extends ChangeNotifier {
 
   Future<void> restore() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString(_tokenKey);
+      final token = await _tokenStore.read();
       if (token != null) {
         api.client.token = token;
         user = await api.me();
       }
     } on ApiException {
+      await _clear();
+    } on Exception {
       await _clear();
     } finally {
       restoring = false;
@@ -50,8 +52,7 @@ class Session extends ChangeNotifier {
     final result = await api.login(email.trim(), password);
     api.client.token = result.token;
     user = result.user;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_tokenKey, result.token);
+    await _tokenStore.write(result.token);
     notifyListeners();
     unawaited(syncPushToken());
   }
@@ -110,8 +111,11 @@ class Session extends ChangeNotifier {
     user = null;
     api.client.token = null;
     _clearPushState();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_tokenKey);
+    try {
+      await _tokenStore.delete();
+    } on Exception {
+      // Best-effort cleanup if secure storage throws on corrupt keystore entry.
+    }
   }
 
   void _clearPushState() {

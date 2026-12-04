@@ -46,7 +46,14 @@ class TaskController extends Controller
             ->when($filters['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($filters['priority'] ?? null, fn ($q, $p) => $q->where('priority', $p))
             ->when($request->boolean('overdue'), fn ($q) => $q->open()->where('due_at', '<', now()))
-            ->when($filters['search'] ?? null, fn ($q, $s) => $q->whereLike('title', '%'.addcslashes($s, '%_\\').'%', caseSensitive: false))
+            ->when($filters['search'] ?? null, function ($q, $s) {
+                $pattern = '%'.addcslashes($s, '%_\\').'%';
+                if ($q->getConnection()->getDriverName() === 'sqlite') {
+                    $q->whereRaw("title like ? escape '\\'", [$pattern]);
+                } else {
+                    $q->whereLike('title', $pattern, caseSensitive: false);
+                }
+            })
             // open tasks first, then nearest deadline
             ->orderByRaw("case when status in ('done', 'cancelled') then 1 else 0 end")
             ->orderBy('due_at')

@@ -7,11 +7,11 @@ import 'package:crm_tasks/main.dart';
 import 'package:crm_tasks/services/push_service.dart';
 import 'package:crm_tasks/state/session.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fixtures.dart';
 
@@ -39,6 +39,9 @@ http.Client fakeBackend({
     }
     final manager = (body['email'] as String).startsWith('manager');
     return jsonResponse({'token': 't', 'user': userJson(manager: manager)}, 200);
+  }
+  if (path == '/api/auth/me') {
+    return jsonResponse({'data': userJson()});
   }
   if (path == '/api/users') {
     return jsonResponse({
@@ -106,7 +109,7 @@ Map<String, dynamic> _perms({required bool accept}) => {
 
 void main() {
   setUpAll(() => initializeDateFormatting('ru'));
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   Future<Session> pumpApp(WidgetTester tester, List<String> log) async {
     final session = Session(
@@ -291,6 +294,30 @@ void main() {
         'body': {'device_token': 'fcm-refreshed'},
       },
     ]);
+  });
+
+  test('persists bearer token in SecureTokenStore across restore and deletes on logout', () async {
+    final log = <String>[];
+    CrmApi makeApi() => CrmApi(
+      ApiClient(
+        baseUrl: 'http://api.test/api',
+        httpClient: fakeBackend(log: log),
+      ),
+    );
+
+    final first = Session(makeApi());
+    await first.login('ivan@crm.local', 'password');
+
+    final restored = Session(makeApi());
+    await restored.restore();
+    expect(restored.isLoggedIn, isTrue);
+    expect(restored.user?.email, 'ivan@crm.local');
+
+    await restored.logout();
+
+    final afterLogout = Session(makeApi());
+    await afterLogout.restore();
+    expect(afterLogout.isLoggedIn, isFalse);
   });
 }
 

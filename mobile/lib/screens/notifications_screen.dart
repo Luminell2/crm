@@ -21,10 +21,11 @@ IconData notificationIcon(String type) => switch (type) {
 };
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key, required this.onChanged, this.refreshTrigger = 0});
+  const NotificationsScreen({super.key, required this.onChanged, this.onTaskVisited, this.refreshTrigger = 0});
 
   /// Lets the home screen refresh its unread badge.
   final VoidCallback onChanged;
+  final VoidCallback? onTaskVisited;
   final int refreshTrigger;
 
   @override
@@ -32,9 +33,14 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  List<AppNotification> _items = [];
+  final List<AppNotification> _items = [];
   bool _loading = true;
+  bool _loadingMore = false;
+  bool _markingAll = false;
   String? _error;
+  int _page = 1;
+  bool _hasMore = false;
+  int _unreadCount = 0;
 
   @override
   void initState() {
@@ -50,19 +56,35 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool more = false}) async {
+    if (more && (_loadingMore || !_hasMore)) return;
+    if (more) {
+      setState(() => _loadingMore = true);
+    }
     try {
-      final page = await context.read<Session>().api.notifications();
+      final page = await context.read<Session>().api.notifications(page: more ? _page + 1 : 1);
       if (mounted) {
         setState(() {
-          _items = page.items;
+          if (!more) _items.clear();
+          _items.addAll(page.items);
+          _page = page.currentPage;
+          _hasMore = page.hasMore;
+          _unreadCount = page.meta['unread_count'] as int? ?? _items.where((n) => !n.isRead).length;
           _error = null;
         });
       }
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        setState(() => _error = e.message);
+        if (_items.isNotEmpty) showError(context, e);
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadingMore = false;
+        });
+      }
     }
   }
 
@@ -78,31 +100,35 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
     if (n.taskId != null && mounted) {
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: n.taskId!)));
+      if (mounted) widget.onTaskVisited?.call();
     }
     if (mounted) _load();
   }
 
   Future<void> _readAll() async {
+    if (_markingAll) return;
+    setState(() => _markingAll = true);
     try {
       await context.read<Session>().api.markAllRead();
+      widget.onChanged();
+      await _load();
     } on ApiException catch (e) {
       if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _markingAll = false);
     }
-    widget.onChanged();
-    await _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    final unread = _items.where((n) => !n.isRead).length;
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
         title: PageTitle(
           'Уведомления',
-          trailing: unread > 0
+          trailing: _unreadCount > 0
               ? TextButton.icon(
-                  onPressed: _readAll,
+                  onPressed: _markingAll ? null : _readAll,
                   icon: const Icon(Icons.done_all, size: 18),
                   label: const Text('Прочитать все'),
                 )
@@ -141,6 +167,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 ],
                               ),
                             ),
+                          ),
+                        if (_hasMore)
+                          Center(
+                            child: _loadingMore
+                                ? const Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator())
+                                : OutlinedButton(onPressed: () => _load(more: true), child: const Text('Показать ещё')),
                           ),
                       ],
                     ),

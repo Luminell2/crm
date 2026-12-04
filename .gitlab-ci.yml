@@ -2,10 +2,15 @@
 #
 # Runner requirements: Docker executor with privileged mode (docker:dind).
 # CI/CD variables (Settings → CI/CD → Variables):
-#   WEB_API_BASE_URL       API URL baked into the Flutter web build, e.g. https://api.crm.example.com/api
-#                          (default "/api" = same origin behind a path-routing proxy)
-#   FIREBASE_WEB_VAPID_KEY Optional Web Push certificate key from Firebase Cloud Messaging
-#   PORTAINER_WEBHOOK_URL  Stack webhook (Portainer → Stacks → crm → Webhooks). Masked + protected.
+#   WEB_API_BASE_URL          API URL baked into the Flutter web build, e.g. https://api.crm.example.com/api
+#                             (default "/api" = same origin behind a path-routing proxy)
+#   FIREBASE_WEB_VAPID_KEY    Optional Web Push certificate key from Firebase Cloud Messaging
+#   PORTAINER_WEBHOOK_URL     Stack webhook (Portainer → Stacks → crm → Webhooks). Masked + protected.
+#   ANDROID_KEYSTORE_BASE64   Optional base64-encoded release .jks keystore for android:apk
+#   ANDROID_KEYSTORE_PASSWORD Store password (masked)
+#   ANDROID_KEY_ALIAS         Key alias
+#   ANDROID_KEY_PASSWORD      Key password (masked)
+#   REQUIRE_RELEASE_SIGNING   Set "true" to fail android:apk if keystore env vars are missing
 # The GitLab container registry ($CI_REGISTRY_IMAGE) must be enabled.
 
 stages:
@@ -39,6 +44,14 @@ backend:test:
     - docker build --target test -t backend-test backend
     - docker run --rm --entrypoint "" backend-test vendor/bin/pint --test
     - docker run --rm --entrypoint "" backend-test php artisan test
+    - |
+      net="pg-test-$CI_JOB_ID"
+      pg="pg-$CI_JOB_ID"
+      trap 'docker rm -f "$pg" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true' EXIT
+      docker network create "$net"
+      docker run -d --name "$pg" --network "$net" -e POSTGRES_DB=crm_test -e POSTGRES_USER=crm -e POSTGRES_PASSWORD=secret postgres:17-alpine
+      until docker exec "$pg" pg_isready -U crm -d crm_test >/dev/null 2>&1; do sleep 1; done
+      docker run --rm --network "$net" -e PGSQL_TEST_HOST="$pg" -e PGSQL_TEST_DATABASE=crm_test -e PGSQL_TEST_USERNAME=crm -e PGSQL_TEST_PASSWORD=secret --entrypoint "" backend-test php artisan test --filter=PostgresConcurrencyTest
 
 mobile:test:
   stage: test
@@ -108,7 +121,15 @@ android:apk:
       allow_failure: true
   script:
     - cd mobile
-    - flutter build apk --release --dart-define=API_BASE_URL=${WEB_API_BASE_URL:?set WEB_API_BASE_URL to an absolute https URL}
+    - |
+      trap 'rm -f android/upload-keystore.jks' EXIT
+      if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+        printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/upload-keystore.jks
+        export ANDROID_KEYSTORE_PATH=upload-keystore.jks
+      fi
+      flutter build apk --release --dart-define=API_BASE_URL=${WEB_API_BASE_URL:?set WEB_API_BASE_URL to an absolute https URL}
+  after_script:
+    - rm -f mobile/android/upload-keystore.jks
   artifacts:
     paths: [mobile/build/app/outputs/flutter-apk/app-release.apk]
     expire_in: 30 days

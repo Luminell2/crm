@@ -10,6 +10,7 @@ use App\Models\TaskAttachment;
 use App\Services\TaskAttachmentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -30,8 +31,8 @@ class AttachmentController extends Controller
             ? (AttachmentKind::tryFrom($data['kind'] ?? '') ?? AttachmentKind::Result)
             : AttachmentKind::Result;
 
-        $stored = collect($request->file('files'))
-            ->map(fn ($file) => $files->store($task, $file, $request->user(), $kind)->load('user'));
+        $stored = DB::transaction(fn () => collect($request->file('files'))
+            ->map(fn ($file) => $files->store($task, $file, $request->user(), $kind)->load('user')));
 
         return AttachmentResource::collection($stored)->response()->setStatusCode(201);
     }

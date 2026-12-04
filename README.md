@@ -102,11 +102,11 @@ flowchart LR
 
 ## Возможности
 
-**Создание задачи** (админка Filament и Flutter для руководителя): название, подробное описание, ответственный сотрудник, дата и время выполнения (во Flutter — с быстрыми вариантами «Сегодня/Завтра 18:00», «Через 3 дня», «Через неделю»), приоритет (низкий / средний / высокий / срочный), файлы и скриншоты (хранятся в MinIO). Руководитель правит задачу там же: в админке или кнопкой «Изменить» в карточке задачи во Flutter.
+**Создание задачи** (админка Filament и Flutter для руководителя): название, подробное описание, ответственный сотрудник или команда, дата и время выполнения (во Flutter — с быстрыми вариантами «Сегодня/Завтра 18:00», «Через 3 дня», «Через неделю»), приоритет (низкий / средний / высокий / срочный), файлы и скриншоты (хранятся в MinIO). Руководитель правит задачу там же: в админке или кнопкой «Изменить» в карточке задачи во Flutter.
 
 **Личный кабинет сотрудника** (Flutter): вход под своим логином; вкладки «Мои» и «Общие»; поиск по названию; «Принять в работу»; в карточке задачи — схема этапов и одна кнопка следующего шага («Взять в работу» → «Отправить на проверку» → «Отметить выполненной»), остальные статусы в меню «Другой статус»; комментарии; прикрепление результата выполнения. На широком экране список задач показывается таблицей.
 
-**Инфопанель руководителя** (Filament): карточки «Открытые», «Просрочены», «На проверке», «Общие, не взяты», «Выполнено за 7 дней» — каждая открывает нужную вкладку списка задач; таблица «Требуют внимания» (просроченные, со сроком в ближайшие сутки и ждущие проверки).
+**Инфопанель руководителя** (Filament): карточки «Открытые», «Просрочены», «На проверке», «Общие, не взяты», «Выполнено» (за 7 дней) — каждая открывает нужную вкладку списка задач; таблица «Требуют внимания» (просроченные, со сроком в ближайшие сутки и ждущие проверки).
 
 **Уведомления** (в приложении, push-уведомления через Firebase Cloud Messaging HTTP v1, в колокольчике админки для руководителей + e-mail через очередь):
 
@@ -169,11 +169,15 @@ flutter run -d emulator-5554 --dart-define=API_BASE_URL=http://10.0.2.2:8088/api
 ## Тесты и проверки
 
 ```bash
-# backend: 58 тестов (API, видимость, поиск, workflow, напоминания, админка, FCM) + стиль
+# backend: 61 SQLite-тест (API, видимость, поиск, workflow, напоминания, админка, FCM, откат S3) + стиль
 docker compose exec app php artisan test
 docker compose exec app vendor/bin/pint --test
 
-# Flutter: модели, API-клиент, виджет-тесты входа и принятия задачи
+# конкурентный lockForUpdate при «Принять» на реальном PostgreSQL (2 теста; БД должна содержать «test» в имени)
+# при первом запуске создайте БД тестов: docker compose exec -T pgsql psql -U crm -d postgres -c "CREATE DATABASE crm_test OWNER crm;"
+docker compose exec -e PGSQL_TEST_HOST=pgsql -e PGSQL_TEST_DATABASE=crm_test -e PGSQL_TEST_USERNAME=crm -e PGSQL_TEST_PASSWORD=secret app php artisan test --filter=PostgresConcurrencyTest
+
+# Flutter: 23 unit/widget-теста (модели, API-клиент, хранилище токена, экраны, push)
 cd mobile && dart format --output=none --set-exit-if-changed lib test && flutter analyze && flutter test
 
 # контрактный тест Flutter-клиента против запущенного backend с демо-данными
@@ -206,7 +210,7 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 
 Пайплайн `.gitlab-ci.yml`:
 
-1. **test**: `backend:test` (сборка стадии `test` из Dockerfile, Pint, PHPUnit), `mobile:test` (format, analyze, test).
+1. **test**: `backend:test` (сборка стадии `test` из Dockerfile, Pint, PHPUnit на SQLite и конкурентный тест `lockForUpdate` на PostgreSQL 17), `mobile:test` (format, analyze, test).
 2. **build** (ветка по умолчанию и теги): образы `backend` и `web` в GitLab Container Registry с тегами `<sha>` и `latest` (или имя тега). `android:apk` собирается на тегах, а на main запускается вручную.
 3. **deploy**: вызов webhook стека Portainer (GitOps), Portainer заново скачивает образы `latest` и пересоздаёт контейнеры.
 
@@ -217,8 +221,9 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 | `WEB_API_BASE_URL` | `https://api.crm.example.com/api` |
 | `FIREBASE_WEB_VAPID_KEY` | Web Push certificate key из Firebase (опционально, для web-пушей) |
 | `PORTAINER_WEBHOOK_URL` | URL webhook стека (masked, protected) |
+| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Production-keystore Android (base64 + пароли, опционально `REQUIRE_RELEASE_SIGNING=true`) |
 
-Для push-уведомлений в Portainer (Environment variables стека из `deploy/stack.env.example`) задаются `FIREBASE_PROJECT_ID` и `FIREBASE_CREDENTIALS_JSON` (JSON сервисного аккаунта Firebase, например в base64 одной строкой: `base64 < firebase-adminsdk.json | tr -d '\n'`), а локально — `FIREBASE_CREDENTIALS=storage/app/private/firebase-credentials.json`. Проверить подключение можно командой `php artisan fcm:check`.
+Для push-уведомлений в Portainer (Environment variables стека из `deploy/stack.env.example`) задаются `FIREBASE_PROJECT_ID` и `FIREBASE_CREDENTIALS_JSON` (JSON сервисного аккаунта Firebase, например в base64 одной строкой: `base64 < firebase-adminsdk.json | tr -d '\n'`), а локально — `FIREBASE_CREDENTIALS=storage/app/private/firebase-credentials.json`. Проверить подключение можно командой `php artisan fcm:check`. Для локальной релизной подписи APK скопируйте `mobile/android/key.properties.example` в `mobile/android/key.properties` и укажите путь к `.jks`.
 
 ### Развёртывание в Portainer
 
@@ -230,17 +235,15 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 
 Миграции применяются автоматически при старте контейнера `app`. Первого администратора можно создать так: `docker exec -it <app> php artisan tinker`, затем `User::create([...'role' => 'admin'])`, или сидером на тестовом стенде.
 
-## Интерфейс
+## Интерфейс и безопасность
 
 Приложение и админка оформлены в одной системе: светлый фон, бирюзовый акцент `#0d7480`, шрифт Onest (кириллица) и JetBrains Mono для номеров. Шрифты лежат в репозитории под лицензией OFL (`mobile/assets/fonts`, `backend/public/fonts/onest`), CDN шрифтов не нужен. Список задач сгруппирован по срокам: «Просрочено», «Сегодня», «Завтра», «Позже», «Закрытые». На планшете и в браузере навигация уходит в боковую панель, контент держит читаемую ширину.
 
-Веб-сборка Flutter отдаётся с `Cache-Control: no-cache`: у её файлов нет хэша в имени, и с долгим кэшем браузеры оставались бы на старой версии после деплоя.
+Веб-сборка Flutter отдаётся с `Cache-Control: no-cache`: у её файлов нет хэша в имени, и с долгим кэшем браузеры оставались бы на старой версии после деплоя. Токен авторизации во Flutter хранится через `flutter_secure_storage` (Keychain / Android Keystore, `android:allowBackup="false"`). При откате транзакции создания или загрузки файлов объекты удаляются из S3 автоматически, а брошенные временные загрузки админки в `tasks/uploads/` очищаются lifecycle-правилом MinIO через 1 день.
 
 ## Что не сделано / на что обратить внимание
 
 - **Web Push и iOS APNs для FCM.** Клиент и бэкенд FCM настроены (`google-services.json`, `GoogleService-Info.plist`, `firebase_options.dart`, `firebase-messaging-sw.js`, `FcmChannel`), для пушей в браузере нужно передать `FIREBASE_WEB_VAPID_KEY` в сборку `web`, а для реальных iPhone — загрузить APNs Auth Key (`.p8`) из Apple Developer в Firebase → Cloud Messaging.
+- **Боевой keystore Android.** Конфигурация подписи и CI-переменные готовы (`mobile/android/key.properties.example`, `ANDROID_KEYSTORE_*`), но для публикации в стор нужно сгенерировать свой `.jks` и передать его в `key.properties` или переменные GitLab CI (без них срабатывает fallback на debug-подпись, если не задан `REQUIRE_RELEASE_SIGNING=true`).
+- **HTTPS для WebCrypto на веб.** В браузере `flutter_secure_storage` использует WebCrypto API и требует HTTPS (или `localhost`), поэтому в продакшене веб-приложение должно идти за TLS-прокси.
 - **Образ MinIO.** Официальные `minio/minio` больше не публикуются на Docker Hub, поэтому используется закреплённая версия community-сборки `pgsty/minio`. Её можно заменить своим зеркалом через `MINIO_IMAGE` / `MC_IMAGE`.
-- Токен во Flutter хранится в `shared_preferences`. Для повышенных требований стоит перейти на `flutter_secure_storage`.
-- Сборка релизного APK подписывается debug-ключом шаблона Flutter. Для публикации нужен свой keystore.
-- Тесты backend идут на SQLite, а там `lockForUpdate` при «Принять» ничего не блокирует. Защиту от гонки на PostgreSQL проверяли только чтением кода.
-- Если создание задачи откатилось после загрузки файлов в S3, объекты остаются в бакете. То же с брошенными загрузками админки в `tasks/uploads`. Для их уборки можно настроить lifecycle-правило MinIO.

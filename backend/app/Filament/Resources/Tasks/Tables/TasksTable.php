@@ -55,7 +55,8 @@ class TasksTable
                     ->dateTime('d.m.Y H:i')
                     ->sortable()
                     ->color(fn (Task $record) => $record->isOverdue() ? 'danger' : null)
-                    ->icon(fn (Task $record) => $record->isOverdue() ? 'heroicon-m-exclamation-triangle' : null),
+                    ->icon(fn (Task $record) => $record->isOverdue() ? 'heroicon-m-exclamation-triangle' : null)
+                    ->iconColor(fn (Task $record) => $record->isOverdue() ? 'danger' : null),
                 TextColumn::make('creator.name')
                     ->label('Постановщик')
                     ->toggleable(isToggledHiddenByDefault: true),
@@ -76,7 +77,7 @@ class TasksTable
                     ->query(fn (Builder $query) => $query->open()->where('due_at', '<', now())),
                 TrashedFilter::make(),
             ])
-            // The row opens the task; edit and delete live in a menu instead of two links per row.
+            // The row opens the task; view and edit live in a menu instead of two links per row.
             ->recordUrl(fn (Task $record) => TaskResource::getUrl('view', ['record' => $record]))
             ->recordActions([
                 ActionGroup::make([

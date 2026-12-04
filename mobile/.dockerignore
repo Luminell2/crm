@@ -3,3 +3,6 @@ build
 .idea
 android/.gradle
 ios/Pods
+android/key.properties
+*.jks
+*.keystore
