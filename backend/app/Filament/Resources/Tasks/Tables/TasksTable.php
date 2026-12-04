@@ -4,7 +4,9 @@ namespace App\Filament\Resources\Tasks\Tables;
 
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
+use App\Filament\Resources\Tasks\TaskResource;
 use App\Models\Task;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -24,12 +26,14 @@ class TasksTable
     {
         return $table
             ->defaultSort('due_at')
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['team', 'assignee']))
             ->columns([
                 TextColumn::make('title')
                     ->label('Название')
                     ->searchable()
                     ->limit(60)
-                    ->weight('medium'),
+                    ->weight('medium')
+                    ->description(fn (Task $record) => $record->team?->name),
                 TextColumn::make('assignee.name')
                     ->label('Ответственный')
                     ->placeholder('Общая')
@@ -37,7 +41,7 @@ class TasksTable
                 TextColumn::make('team.name')
                     ->label('Команда')
                     ->placeholder('—')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('priority')
                     ->label('Приоритет')
                     ->badge()
@@ -72,9 +76,13 @@ class TasksTable
                     ->query(fn (Builder $query) => $query->open()->where('due_at', '<', now())),
                 TrashedFilter::make(),
             ])
+            // The row opens the task; edit and delete live in a menu instead of two links per row.
+            ->recordUrl(fn (Task $record) => TaskResource::getUrl('view', ['record' => $record]))
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make(),
+                ActionGroup::make([
+                    ViewAction::make(),
+                    EditAction::make(),
+                ]),
             ])
             ->toolbarActions([
                 // Each selected record is checked against TaskPolicy, not just the *Any ability.

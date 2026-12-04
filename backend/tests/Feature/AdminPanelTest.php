@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\AttachmentKind;
+use App\Enums\TaskStatus;
 use App\Filament\Resources\Tasks\Pages\CreateTask;
 use App\Filament\Resources\Tasks\Pages\EditTask;
 use App\Filament\Resources\Tasks\Pages\ListTasks;
@@ -10,6 +11,7 @@ use App\Filament\Resources\Tasks\Pages\ViewTask;
 use App\Filament\Resources\Tasks\RelationManagers\AttachmentsRelationManager;
 use App\Filament\Resources\Tasks\RelationManagers\CommentsRelationManager;
 use App\Filament\Resources\Users\Pages\ListUsers;
+use App\Filament\Widgets\TasksNeedingAttention;
 use App\Filament\Widgets\TaskStatsOverview;
 use App\Models\Task;
 use App\Models\User;
@@ -190,6 +192,29 @@ class AdminPanelTest extends TestCase
 
         $this->actingAs(User::factory()->admin()->create());
         Livewire::test(ListUsers::class)->assertOk();
+    }
+
+    public function test_list_tabs_and_attention_widget_pick_the_right_tasks(): void
+    {
+        ['manager' => $m, 'alice' => $alice, 'outsider' => $out, 'team' => $team] = $this->org();
+        $make = fn (array $attrs) => Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, ...$attrs]);
+        $overdue = $make(['status' => TaskStatus::InProgress, 'due_at' => now()->subHour()]);
+        $review = $make(['status' => TaskStatus::OnReview, 'due_at' => now()->addWeek()]);
+        $later = $make(['status' => TaskStatus::New, 'due_at' => now()->addWeek()]);
+        $done = $make(['status' => TaskStatus::Done, 'due_at' => now()->subDay()]);
+        $shared = $make(['assignee_id' => null, 'team_id' => $team->id, 'status' => TaskStatus::New, 'due_at' => now()->addWeek()]);
+        $foreign = Task::factory()->create(['assignee_id' => $out->id, 'status' => TaskStatus::OnReview, 'due_at' => now()->subHour()]);
+        $this->actingAs($m);
+
+        $tab = fn (string $key) => Livewire::withQueryParams(['tab' => $key])->test(ListTasks::class);
+        $tab('overdue')->assertCanSeeTableRecords([$overdue])->assertCanNotSeeTableRecords([$review, $later, $done, $shared, $foreign]);
+        $tab('review')->assertCanSeeTableRecords([$review])->assertCanNotSeeTableRecords([$overdue, $later, $foreign]);
+        $tab('shared')->assertCanSeeTableRecords([$shared])->assertCanNotSeeTableRecords([$overdue, $review, $later]);
+        $tab('open')->assertCanSeeTableRecords([$overdue, $review, $later, $shared])->assertCanNotSeeTableRecords([$done, $foreign]);
+
+        Livewire::test(TasksNeedingAttention::class)
+            ->assertCanSeeTableRecords([$overdue, $review])
+            ->assertCanNotSeeTableRecords([$later, $done, $shared, $foreign]);
     }
 
     public function test_task_notifications_show_in_panel_bell_and_keep_api_shape(): void
