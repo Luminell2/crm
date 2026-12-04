@@ -259,14 +259,15 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     );
   }
 
+  /// Closed tasks have no primary step: reopening is rare, so it stays in the menu.
   static (TaskStatus, String, IconData)? _nextStep(TaskStatus current, List<TaskStatus> allowed) {
-    final (TaskStatus, String, IconData) step = switch (current) {
+    final (TaskStatus, String, IconData)? step = switch (current) {
       TaskStatus.newTask => (TaskStatus.inProgress, 'Взять в работу', Icons.play_arrow_rounded),
       TaskStatus.inProgress => (TaskStatus.onReview, 'Отправить на проверку', Icons.send_outlined),
       TaskStatus.onReview => (TaskStatus.done, 'Отметить выполненной', Icons.check_rounded),
-      TaskStatus.done || TaskStatus.cancelled => (TaskStatus.inProgress, 'Вернуть в работу', Icons.replay_rounded),
+      TaskStatus.done || TaskStatus.cancelled => null,
     };
-    return allowed.contains(step.$1) ? step : null;
+    return step != null && allowed.contains(step.$1) ? step : null;
   }
 
   /// Who and when, as a two-column grid on a single card.
@@ -505,29 +506,32 @@ class _WorkflowSteps extends StatelessWidget {
         LayoutBuilder(
           builder: (context, box) {
             final gap = (box.maxWidth - 22) / (_steps.length - 1);
+            // On phones four labels collide; the current one is enough next to the status pill.
+            final compact = box.maxWidth < 420;
             return SizedBox(
               height: 18,
               child: Stack(
                 children: [
                   for (var i = 0; i < _steps.length; i++)
-                    Positioned(
-                      left: i == 0 ? 0 : (i == _steps.length - 1 ? null : 11 + gap * i - 60),
-                      right: i == _steps.length - 1 ? 0 : null,
-                      width: 120,
-                      child: Text(
-                        _steps[i].label,
-                        maxLines: 1,
-                        textAlign: i == 0
-                            ? TextAlign.left
-                            : i == _steps.length - 1
-                            ? TextAlign.right
-                            : TextAlign.center,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: i == current ? theme.colorScheme.onSurface : c.muted,
-                          fontWeight: i == current ? FontWeight.w600 : FontWeight.w500,
+                    if (!compact || i == current)
+                      Positioned(
+                        left: i == 0 ? 0 : (i == _steps.length - 1 ? null : 11 + gap * i - 60),
+                        right: i == _steps.length - 1 ? 0 : null,
+                        width: 120,
+                        child: Text(
+                          _steps[i].label,
+                          maxLines: 1,
+                          textAlign: i == 0
+                              ? TextAlign.left
+                              : i == _steps.length - 1
+                              ? TextAlign.right
+                              : TextAlign.center,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: i == current ? theme.colorScheme.onSurface : c.muted,
+                            fontWeight: i == current ? FontWeight.w600 : FontWeight.w500,
+                          ),
                         ),
                       ),
-                    ),
                 ],
               ),
             );

@@ -17,8 +17,9 @@ import 'task_form_screen.dart';
 /// Content width of the task list on desktop, where rows become a table.
 const double _listWidth = 1080;
 
-/// Rail layout and table rows start at the same width as [HomeScreen]'s rail.
-bool _isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= 900;
+/// Table rows need ~560px of fixed columns plus a readable title, so they start
+/// above the rail breakpoint (900); narrower windows keep the cards.
+bool _isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= 1024;
 
 /// Tabs: my tasks, team tasks anyone can take, and (for managers) everything visible.
 class TaskListScreen extends StatelessWidget {
