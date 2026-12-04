@@ -113,13 +113,23 @@ class SectionHeader extends StatelessWidget {
 /// AppBar title that lines up with the centred content column on wide screens.
 /// Use with `titleSpacing: 0`.
 class PageTitle extends StatelessWidget {
-  const PageTitle(this.text, {super.key});
+  const PageTitle(this.text, {super.key, this.maxWidth = 760, this.trailing});
 
   final String text;
+  final double maxWidth;
+
+  /// Page-level action kept on the content column's right edge, not the window's.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) => Readable(
+    maxWidth: maxWidth,
     padding: const EdgeInsets.symmetric(horizontal: 16),
-    child: Align(alignment: Alignment.centerLeft, child: Text(text)),
+    child: Row(
+      children: [
+        Expanded(child: Text(text)),
+        ?trailing,
+      ],
+    ),
   );
 }

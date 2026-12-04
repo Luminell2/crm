@@ -166,42 +166,17 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
               Text(task.title, style: theme.textTheme.headlineSmall),
               const SizedBox(height: 20),
               _facts(task),
-              if (p.accept) ...[
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: _busy ? null : _accept,
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: const Text('Принять в работу'),
-                ),
-              ],
-              if (p.changeStatus && p.allowedStatuses.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                const SectionHeader('Статус'),
-                SegmentedButton<TaskStatus>(
-                  showSelectedIcon: false,
-                  emptySelectionAllowed: true,
-                  segments: [
-                    for (final s in p.allowedStatuses)
-                      ButtonSegment(
-                        value: s,
-                        label: Text(s.label, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  selected: {if (p.allowedStatuses.contains(task.status)) task.status},
-                  onSelectionChanged: _busy
-                      ? null
-                      : (v) {
-                          if (v.isNotEmpty && v.first != task.status) _setStatus(v.first);
-                        },
-                ),
-              ],
+              if (task.status != TaskStatus.cancelled) ...[const SizedBox(height: 20), _WorkflowSteps(task.status)],
+              ?_actions(task),
               if ((task.description ?? '').isNotEmpty) ...[
                 const SizedBox(height: 28),
                 const SectionHeader('Описание'),
                 SelectableText(task.description!, style: theme.textTheme.bodyLarge),
               ],
-              const SizedBox(height: 28),
-              _filesSection('Файлы и скриншоты', materials, empty: 'Постановщик не приложил файлов'),
+              if (materials.isNotEmpty) ...[
+                const SizedBox(height: 28),
+                _filesSection('Файлы и скриншоты', materials, empty: ''),
+              ],
               const SizedBox(height: 28),
               _filesSection(
                 'Результат выполнения',
@@ -226,6 +201,72 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         ),
       ],
     );
+  }
+
+  /// The one obvious next step as a filled button, the rest of the allowed
+  /// statuses behind a menu, so the workflow reads without a 5-way switch.
+  Widget? _actions(Task task) {
+    final p = task.permissions;
+    final allowed = p.changeStatus ? p.allowedStatuses : const <TaskStatus>[];
+    final next = p.accept ? null : _nextStep(task.status, allowed);
+    final others = [
+      for (final s in allowed)
+        if (s != task.status && s != next?.$1) s,
+    ];
+    if (!p.accept && next == null && others.isEmpty) return null;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (p.accept)
+            FilledButton.icon(
+              onPressed: _busy ? null : _accept,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('Принять в работу'),
+            ),
+          if (next != null)
+            FilledButton.icon(
+              onPressed: _busy ? null : () => _setStatus(next.$1),
+              icon: Icon(next.$3),
+              label: Text(next.$2),
+            ),
+          if (others.isNotEmpty)
+            MenuAnchor(
+              menuChildren: [
+                for (final s in others)
+                  MenuItemButton(
+                    leadingIcon: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(color: statusColor(s, context), shape: BoxShape.circle),
+                    ),
+                    onPressed: () => _setStatus(s),
+                    child: Text(s.label),
+                  ),
+              ],
+              builder: (context, menu, _) => OutlinedButton.icon(
+                onPressed: _busy ? null : () => menu.isOpen ? menu.close() : menu.open(),
+                icon: const Icon(Icons.swap_horiz, size: 18),
+                label: Text(next == null && !p.accept ? 'Сменить статус' : 'Другой статус'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static (TaskStatus, String, IconData)? _nextStep(TaskStatus current, List<TaskStatus> allowed) {
+    final (TaskStatus, String, IconData) step = switch (current) {
+      TaskStatus.newTask => (TaskStatus.inProgress, 'Взять в работу', Icons.play_arrow_rounded),
+      TaskStatus.inProgress => (TaskStatus.onReview, 'Отправить на проверку', Icons.send_outlined),
+      TaskStatus.onReview => (TaskStatus.done, 'Отметить выполненной', Icons.check_rounded),
+      TaskStatus.done || TaskStatus.cancelled => (TaskStatus.inProgress, 'Вернуть в работу', Icons.replay_rounded),
+    };
+    return allowed.contains(step.$1) ? step : null;
   }
 
   /// Who and when, as a two-column grid on a single card.
@@ -425,6 +466,108 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Progress through new → in progress → review → done; cancelled tasks skip it.
+class _WorkflowSteps extends StatelessWidget {
+  const _WorkflowSteps(this.status);
+
+  final TaskStatus status;
+
+  static const _steps = [TaskStatus.newTask, TaskStatus.inProgress, TaskStatus.onReview, TaskStatus.done];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = CrmColors.of(context);
+    final current = _steps.indexOf(status);
+    final accent = status == TaskStatus.done ? c.success : theme.colorScheme.primary;
+
+    Widget line(bool on) => Expanded(
+      child: Container(height: 2, margin: const EdgeInsets.symmetric(horizontal: 6), color: on ? accent : c.border),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            for (var i = 0; i < _steps.length; i++) ...[
+              if (i > 0) line(i <= current),
+              _StepDot(done: i < current || status == TaskStatus.done, active: i == current, color: accent),
+            ],
+          ],
+        ),
+        const SizedBox(height: 8),
+        // Labels centred under their dots; the outer two hug the edges.
+        LayoutBuilder(
+          builder: (context, box) {
+            final gap = (box.maxWidth - 22) / (_steps.length - 1);
+            return SizedBox(
+              height: 18,
+              child: Stack(
+                children: [
+                  for (var i = 0; i < _steps.length; i++)
+                    Positioned(
+                      left: i == 0 ? 0 : (i == _steps.length - 1 ? null : 11 + gap * i - 60),
+                      right: i == _steps.length - 1 ? 0 : null,
+                      width: 120,
+                      child: Text(
+                        _steps[i].label,
+                        maxLines: 1,
+                        textAlign: i == 0
+                            ? TextAlign.left
+                            : i == _steps.length - 1
+                            ? TextAlign.right
+                            : TextAlign.center,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: i == current ? theme.colorScheme.onSurface : c.muted,
+                          fontWeight: i == current ? FontWeight.w600 : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _StepDot extends StatelessWidget {
+  const _StepDot({required this.done, required this.active, required this.color});
+
+  final bool done;
+  final bool active;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CrmColors.of(context);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: done ? color : c.card,
+        border: Border.all(color: done || active ? color : c.border, width: 2),
+      ),
+      child: done
+          ? const Icon(Icons.check, size: 14, color: Colors.white)
+          : active
+          ? Center(
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+            )
+          : null,
     );
   }
 }

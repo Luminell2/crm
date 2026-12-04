@@ -45,6 +45,17 @@ class TaskVisibilityTest extends TestCase
         $this->actingAs($out)->getJson("/api/tasks/{$shared->id}")->assertForbidden();
     }
 
+    public function test_search_matches_title_regardless_of_case_and_escapes_wildcards(): void
+    {
+        ['manager' => $m, 'alice' => $alice] = $this->org();
+        $report = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => 'Quarterly Report']);
+        Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => 'Fix login']);
+
+        $this->actingAs($alice)->getJson('/api/tasks?search=quarterly')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $report->id);
+        $this->getJson('/api/tasks?search=%25')->assertOk()->assertJsonCount(0, 'data');
+    }
+
     public function test_employee_cannot_download_files_of_someone_elses_task(): void
     {
         ['manager' => $m, 'alice' => $alice, 'bob' => $bob] = $this->org();

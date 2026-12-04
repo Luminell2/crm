@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -12,24 +14,49 @@ import '../widgets/surface.dart';
 import 'task_detail_screen.dart';
 import 'task_form_screen.dart';
 
+/// Content width of the task list on desktop, where rows become a table.
+const double _listWidth = 1080;
+
+/// Rail layout and table rows start at the same width as [HomeScreen]'s rail.
+bool _isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= 900;
+
 /// Tabs: my tasks, team tasks anyone can take, and (for managers) everything visible.
 class TaskListScreen extends StatelessWidget {
   const TaskListScreen({super.key});
+
+  Future<void> _create(BuildContext context) async {
+    final created = await Navigator.of(context).push<Task>(MaterialPageRoute(builder: (_) => const TaskFormScreen()));
+    if (created != null && context.mounted) {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: created.id)));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final user = context.watch<Session>().user!;
     final tabs = [('mine', 'Мои'), ('shared', 'Общие'), if (user.canManageTasks) ('all', 'Все')];
+    final wide = _isWide(context);
 
     return DefaultTabController(
       length: tabs.length,
       child: Scaffold(
         appBar: AppBar(
           titleSpacing: 0,
-          title: const PageTitle('Задачи'),
+          title: PageTitle(
+            'Задачи',
+            maxWidth: _listWidth,
+            trailing: wide && user.canManageTasks
+                ? FilledButton.icon(
+                    onPressed: () => _create(context),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Новая задача'),
+                  )
+                : null,
+          ),
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(46),
             child: Readable(
+              maxWidth: _listWidth,
               child: TabBar(isScrollable: true, tabs: [for (final t in tabs) Tab(text: t.$2, height: 46)]),
             ),
           ),
@@ -37,18 +64,11 @@ class TaskListScreen extends StatelessWidget {
         body: TabBarView(
           children: [for (final t in tabs) TaskList(key: PageStorageKey(t.$1), scope: t.$1)],
         ),
-        floatingActionButton: user.canManageTasks
+        floatingActionButton: user.canManageTasks && !wide
             ? FloatingActionButton.extended(
                 icon: const Icon(Icons.add),
                 label: const Text('Новая задача'),
-                onPressed: () async {
-                  final created = await Navigator.of(
-                    context,
-                  ).push<Task>(MaterialPageRoute(builder: (_) => const TaskFormScreen()));
-                  if (created != null && context.mounted) {
-                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: created.id)));
-                  }
-                },
+                onPressed: () => _create(context),
               )
             : null,
       ),
@@ -69,6 +89,8 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
   final List<Task> _tasks = [];
   TaskStatus? _status;
   bool _overdueOnly = false;
+  String _search = '';
+  Timer? _searchDebounce;
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
@@ -85,6 +107,21 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    super.dispose();
+  }
+
+  void _onSearch(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted || value.trim() == _search) return;
+      setState(() => _search = value.trim());
+      _load(reset: true);
+    });
   }
 
   Future<void> _load({bool more = false, bool reset = false}) async {
@@ -105,6 +142,7 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
         scope: widget.scope,
         status: _status,
         overdueOnly: _overdueOnly,
+        search: _search.isEmpty ? null : _search,
         page: more ? _page + 1 : 1,
       );
       if (!mounted || generation != _generation) return;
@@ -145,33 +183,50 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final wide = _isWide(context);
+    final filters = [
+      _StatusFilter(
+        value: _status,
+        onChanged: (s) => s == null ? _setFilter(clearStatus: true) : _setFilter(status: s),
+      ),
+      const SizedBox(width: 8),
+      FilterChip(
+        label: const Text('Просроченные'),
+        selected: _overdueOnly,
+        onSelected: (v) => _setFilter(overdue: v),
+      ),
+    ];
+    final search = _SearchField(onChanged: _onSearch);
     return Column(
       children: [
         Readable(
+          maxWidth: _listWidth,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Row(
-              children: [
-                _StatusFilter(
-                  value: _status,
-                  onChanged: (s) => s == null ? _setFilter(clearStatus: true) : _setFilter(status: s),
-                ),
-                const SizedBox(width: 8),
-                FilterChip(
-                  label: const Text('Просроченные'),
-                  selected: _overdueOnly,
-                  onSelected: (v) => _setFilter(overdue: v),
-                ),
-              ],
-            ),
+            child: wide
+                ? Row(
+                    children: [
+                      ...filters,
+                      const Spacer(),
+                      SizedBox(width: 280, child: search),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      search,
+                      const SizedBox(height: 10),
+                      Row(children: filters),
+                    ],
+                  ),
           ),
         ),
-        Expanded(child: _body()),
+        Expanded(child: _body(wide)),
       ],
     );
   }
 
-  Widget _body() {
+  Widget _body(bool wide) {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error != null && _tasks.isEmpty) return ErrorView(message: _error!, onRetry: _load);
 
@@ -183,20 +238,36 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
       overdue: (t) => t.isOverdue,
     );
     final danger = CrmColors.of(context).danger;
+    final filtered = _search.isNotEmpty || _status != null || _overdueOnly;
 
     return RefreshIndicator(
       onRefresh: _load,
       child: _tasks.isEmpty
           ? EmptyView(
-              message: widget.scope == 'shared' ? 'Свободных задач команды нет' : 'Задач нет',
-              hint: widget.scope == 'shared' ? 'Новые общие задачи появятся здесь и в уведомлениях' : null,
-              icon: Icons.task_alt,
+              message: filtered
+                  ? 'Ничего не найдено'
+                  : widget.scope == 'shared'
+                  ? 'Свободных задач команды нет'
+                  : 'Задач нет',
+              hint: filtered
+                  ? 'Попробуйте изменить поиск или фильтры'
+                  : widget.scope == 'shared'
+                  ? 'Новые общие задачи появятся здесь и в уведомлениях'
+                  : null,
+              icon: filtered ? Icons.search_off : Icons.task_alt,
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(0, 12, 0, 96),
+              padding: EdgeInsets.fromLTRB(0, 12, 0, wide ? 32 : 96),
               children: [
+                if (wide)
+                  Readable(
+                    maxWidth: _listWidth,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: const _TableHeader(),
+                  ),
                 for (final (group, tasks) in groups)
                   Readable(
+                    maxWidth: _listWidth,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 20),
@@ -208,11 +279,14 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
                             count: tasks.length,
                             color: group == DueGroup.overdue ? danger : null,
                           ),
-                          for (final t in tasks)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: TaskCard(task: t, showAssignee: t.assignee?.id != me, onTap: () => _open(t)),
-                            ),
+                          if (wide)
+                            _TaskTable(tasks: tasks, onOpen: _open)
+                          else
+                            for (final t in tasks)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: TaskCard(task: t, showAssignee: t.assignee?.id != me, onTap: () => _open(t)),
+                              ),
                         ],
                       ),
                     ),
@@ -225,6 +299,190 @@ class _TaskListState extends State<TaskList> with AutomaticKeepAliveClientMixin 
                   ),
               ],
             ),
+    );
+  }
+}
+
+class _SearchField extends StatelessWidget {
+  const _SearchField({required this.onChanged});
+
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    onChanged: onChanged,
+    textInputAction: TextInputAction.search,
+    decoration: InputDecoration(
+      hintText: 'Поиск по названию',
+      isDense: true,
+      prefixIcon: Icon(Icons.search, size: 20, color: CrmColors.of(context).muted),
+      prefixIconConstraints: const BoxConstraints(minWidth: 40),
+    ),
+  );
+}
+
+/// Fixed column widths shared by the header and every row of [_TaskTable].
+const double _colStatus = 132;
+const double _colPriority = 116;
+const double _colAssignee = 190;
+const double _colDue = 124;
+const EdgeInsets _rowPadding = EdgeInsets.symmetric(horizontal: 16);
+
+class _TableHeader extends StatelessWidget {
+  const _TableHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelMedium;
+    return Padding(
+      padding: _rowPadding.add(const EdgeInsets.only(bottom: 10)),
+      child: Row(
+        children: [
+          Expanded(child: Text('Задача', style: style)),
+          SizedBox(
+            width: _colStatus,
+            child: Text('Статус', style: style),
+          ),
+          SizedBox(
+            width: _colPriority,
+            child: Text('Приоритет', style: style),
+          ),
+          SizedBox(
+            width: _colAssignee,
+            child: Text('Ответственный', style: style),
+          ),
+          SizedBox(
+            width: _colDue,
+            child: Text('Срок', style: style, textAlign: TextAlign.right),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One due-date group as a single bordered table: denser than cards on desktop.
+class _TaskTable extends StatelessWidget {
+  const _TaskTable({required this.tasks, required this.onOpen});
+
+  final List<Task> tasks;
+  final ValueChanged<Task> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CrmColors.of(context);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            for (var i = 0; i < tasks.length; i++) ...[
+              if (i > 0) Divider(height: 1, thickness: 1, color: c.border),
+              _TaskRow(task: tasks[i], onTap: () => onOpen(tasks[i])),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TaskRow extends StatelessWidget {
+  const _TaskRow({required this.task, required this.onTap});
+
+  final Task task;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = CrmColors.of(context);
+    final closed = task.status == TaskStatus.done || task.status == TaskStatus.cancelled;
+    final who = task.assignee?.name;
+
+    return InkWell(
+      onTap: onTap,
+      hoverColor: theme.colorScheme.primary.withValues(alpha: 0.04),
+      child: Padding(
+        padding: _rowPadding.add(const EdgeInsets.symmetric(vertical: 13)),
+        child: Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      task.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: closed ? c.muted : null,
+                        decoration: task.status == TaskStatus.cancelled ? TextDecoration.lineThrough : null,
+                      ),
+                    ),
+                  ),
+                  if (task.commentsCount > 0) _Counter(Icons.chat_bubble_outline, task.commentsCount),
+                  if (task.attachmentsCount > 0) _Counter(Icons.attach_file, task.attachmentsCount),
+                  const SizedBox(width: 12),
+                ],
+              ),
+            ),
+            SizedBox(
+              width: _colStatus,
+              child: Align(alignment: Alignment.centerLeft, child: StatusPill(task.status)),
+            ),
+            SizedBox(
+              width: _colPriority,
+              child: Align(alignment: Alignment.centerLeft, child: PriorityMark(task.priority)),
+            ),
+            SizedBox(
+              width: _colAssignee,
+              child: task.isShared || who == null
+                  ? Row(
+                      children: [
+                        Icon(Icons.groups_outlined, size: 18, color: theme.colorScheme.primary),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            task.team != null ? 'Общая · ${task.team!.name}' : 'Общая',
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Avatar(who, size: 22),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(who, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                        ),
+                      ],
+                    ),
+            ),
+            SizedBox(
+              width: _colDue,
+              child: Text(
+                formatDue(task.dueAt),
+                textAlign: TextAlign.right,
+                style: metaStyle(
+                  context,
+                  color: task.isOverdue ? c.danger : c.muted,
+                  weight: task.isOverdue ? FontWeight.w500 : FontWeight.w400,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

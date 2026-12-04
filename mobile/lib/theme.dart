@@ -227,6 +227,8 @@ ThemeData buildTheme(Brightness brightness) {
       labelStyle: const TextStyle(fontFamily: AppFonts.sans, fontWeight: FontWeight.w600, fontSize: 15),
       unselectedLabelStyle: const TextStyle(fontFamily: AppFonts.sans, fontWeight: FontWeight.w500, fontSize: 15),
       tabAlignment: TabAlignment.start,
+      // The default grey hover block reads as a selected tab on desktop.
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: c.card,

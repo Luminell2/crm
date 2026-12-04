@@ -82,6 +82,10 @@ http.Client fakeBackend({
   if (path == '/api/auth/logout') {
     return jsonResponse({'message': 'ok'}, 200);
   }
+  if (path == '/api/tasks/11/status') {
+    final status = (jsonDecode(req.body) as Map<String, dynamic>)['status'] as String;
+    return jsonResponse({'data': taskJson(id: 11, status: status, permissions: _perms(accept: false))}, 200);
+  }
   if (path == '/api/tasks/11/accept') {
     return jsonResponse({'data': taskJson(id: 11, status: 'in_progress', permissions: _perms(accept: false))}, 200);
   }
@@ -163,7 +167,14 @@ void main() {
 
     expect(log, contains('POST /api/tasks/11/accept'));
     expect(find.text('Принять в работу'), findsNothing);
-    expect(find.text('На проверке'), findsOneWidget); // status chips now available
+    // The next workflow step is one button; the other statuses sit in a menu.
+    expect(find.text('Отправить на проверку'), findsOneWidget);
+    expect(find.text('Другой статус'), findsOneWidget);
+    await tester.tap(find.text('Отправить на проверку'));
+    await tester.pumpAndSettle();
+
+    expect(log, contains('PATCH /api/tasks/11/status'));
+    expect(find.text('Отметить выполненной'), findsOneWidget);
   });
 
   testWidgets('manager edits a task from its card', (tester) async {
