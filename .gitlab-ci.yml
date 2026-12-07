@@ -80,7 +80,12 @@ Build Core DEV:
   only:
     - dev
   before_script:
-    - echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+    - |
+      if [ -n "${REGISTRY_TOKEN:-}" ]; then
+        echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+      else
+        echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
+      fi
   script:
     - |
       if [ -n "${ENV_DEV:-}" ]; then
@@ -110,7 +115,12 @@ Push Core DEV:
   variables:
     GIT_STRATEGY: none
   before_script:
-    - echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+    - |
+      if [ -n "${REGISTRY_TOKEN:-}" ]; then
+        echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+      else
+        echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
+      fi
   script:
     - docker pull "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
     - docker tag "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}" "${CI_REGISTRY_IMAGE}:dev"
@@ -129,6 +139,10 @@ Deploy Core DEV:
     GIT_STRATEGY: none
   script:
     - |
+      if [ -z "${DEV_DEPLOY_TOKEN:-}" ]; then
+        echo "SERVICE_CORE_DEV_TOKEN_ON_CLUSTER is not set; skipping cluster deploy webhook."
+        exit 0
+      fi
       for url in ${DEV_DEPLOY_TOKEN}; do
         curl --fail --show-error -X POST "$url"
       done
@@ -140,7 +154,12 @@ Build Core CORE:
   only:
     - core
   before_script:
-    - echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+    - |
+      if [ -n "${REGISTRY_TOKEN:-}" ]; then
+        echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+      else
+        echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
+      fi
   script:
     - |
       if [ -n "${ENV_CORE:-}" ]; then
@@ -170,7 +189,12 @@ Push Core CORE:
   variables:
     GIT_STRATEGY: none
   before_script:
-    - echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+    - |
+      if [ -n "${REGISTRY_TOKEN:-}" ]; then
+        echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+      else
+        echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
+      fi
   script:
     - docker pull "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
     - docker tag "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}" "${CI_REGISTRY_IMAGE}:core"
@@ -189,6 +213,10 @@ Deploy Core CORE:
     GIT_STRATEGY: none
   script:
     - |
+      if [ -z "${CORE_DEPLOY_TOKEN:-}" ]; then
+        echo "SERVICE_CORE_TOKEN_ON_CLUSTER is not set; skipping cluster deploy webhook."
+        exit 0
+      fi
       for url in ${CORE_DEPLOY_TOKEN}; do
         curl --fail --show-error -X POST "$url"
       done
