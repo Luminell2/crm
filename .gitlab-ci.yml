@@ -80,12 +80,7 @@ Build Core DEV:
   only:
     - dev
   before_script:
-    - |
-      if [ -n "${REGISTRY_TOKEN:-}" ]; then
-        echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
-      else
-        echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
-      fi
+    - echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
   script:
     - |
       if [ -n "${ENV_DEV:-}" ]; then
@@ -115,12 +110,7 @@ Push Core DEV:
   variables:
     GIT_STRATEGY: none
   before_script:
-    - |
-      if [ -n "${REGISTRY_TOKEN:-}" ]; then
-        echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
-      else
-        echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
-      fi
+    - echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
   script:
     - docker pull "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
     - docker tag "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}" "${CI_REGISTRY_IMAGE}:dev"
@@ -154,12 +144,7 @@ Build Core CORE:
   only:
     - core
   before_script:
-    - |
-      if [ -n "${REGISTRY_TOKEN:-}" ]; then
-        echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
-      else
-        echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
-      fi
+    - echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
   script:
     - |
       if [ -n "${ENV_CORE:-}" ]; then
@@ -189,12 +174,7 @@ Push Core CORE:
   variables:
     GIT_STRATEGY: none
   before_script:
-    - |
-      if [ -n "${REGISTRY_TOKEN:-}" ]; then
-        echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
-      else
-        echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
-      fi
+    - echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
   script:
     - docker pull "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
     - docker tag "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}" "${CI_REGISTRY_IMAGE}:core"
