@@ -46,6 +46,8 @@ variables:
 
 .docker:
   image: docker:29
+  tags:
+    - germany
   variables:
     DOCKER_TLS_CERTDIR: "/certs"
   services:
@@ -222,6 +224,8 @@ backend:test:
 mobile:test:
   stage: test
   image: $FLUTTER_IMAGE
+  tags:
+    - germany
   rules:
     - if: $CI_COMMIT_BRANCH == "dev" || $CI_COMMIT_BRANCH == "core"
       when: never
@@ -281,6 +285,8 @@ web:image:
 android:apk:
   stage: build
   image: $FLUTTER_IMAGE
+  tags:
+    - germany
   needs: ["mobile:test"]
   rules:
     - if: $CI_COMMIT_TAG
@@ -307,6 +313,8 @@ android:apk:
 deploy:portainer:
   stage: deploy
   image: curlimages/curl:8.17.0
+  tags:
+    - germany
   needs: ["backend:image", "web:image"]
   environment:
     name: production
