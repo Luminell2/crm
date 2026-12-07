@@ -10,14 +10,20 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Collection;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Concerns\InteractsWithTable;
+use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 
-class McpTokens extends Page
+class McpTokens extends Page implements HasTable
 {
+    use InteractsWithTable;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedKey;
 
     protected static ?string $navigationLabel = 'MCP-токены';
@@ -83,49 +89,82 @@ class McpTokens extends Page
         ];
     }
 
-    public function revokeToken(int $tokenId): void
+    public function table(Table $table): Table
     {
-        /** @var User $user */
-        $user = auth()->user();
+        return $table
+            ->heading('Активные MCP-токены')
+            ->description('Отзыв токена сразу лишает ИИ-агента доступа и не разлогинивает вас в приложении.')
+            ->query($this->tokensQuery())
+            ->defaultSort('id', 'desc')
+            ->columns([
+                TextColumn::make('name')
+                    ->label('Название')
+                    ->icon(Heroicon::OutlinedKey)
+                    ->weight('semibold')
+                    ->formatStateUsing(fn (string $state): string => Str::after($state, McpTokenController::NAME_PREFIX))
+                    ->searchable()
+                    ->sortable(),
+                TextColumn::make('created_at')
+                    ->label('Создан')
+                    ->dateTime('d.m.Y H:i', config('app.timezone'))
+                    ->sortable(),
+                TextColumn::make('last_used_at')
+                    ->label('Последнее использование')
+                    ->badge()
+                    ->formatStateUsing(fn ($state): string => $state
+                        ? $state->timezone(config('app.timezone'))->format('d.m.Y H:i')
+                        : 'Не использовался')
+                    ->placeholder('Не использовался')
+                    ->color(fn ($state): string => $state ? 'success' : 'gray')
+                    ->sortable(),
+                TextColumn::make('expires_at')
+                    ->label('Истекает')
+                    ->badge()
+                    ->date('d.m.Y', config('app.timezone'))
+                    ->placeholder('Бессрочно')
+                    ->color(fn ($state): string => match (true) {
+                        $state === null => 'gray',
+                        $state->isPast() => 'danger',
+                        $state->lessThan(now()->addDays(7)) => 'warning',
+                        default => 'info',
+                    })
+                    ->sortable(),
+            ])
+            ->recordActions([
+                Action::make('revoke')
+                    ->label('Отозвать')
+                    ->icon(Heroicon::OutlinedTrash)
+                    ->color('danger')
+                    ->requiresConfirmation()
+                    ->modalHeading(fn (PersonalAccessToken $record): string => 'Отозвать токен «'.Str::after($record->name, McpTokenController::NAME_PREFIX).'»?')
+                    ->modalDescription('ИИ-агент, использующий этот токен, сразу потеряет доступ к CRM.')
+                    ->modalSubmitActionLabel('Отозвать')
+                    ->action(function (PersonalAccessToken $record): void {
+                        /** @var User $user */
+                        $user = auth()->user();
 
-        $deleted = $user->tokens()
-            ->where('id', $tokenId)
-            ->where('name', 'like', McpTokenController::NAME_PREFIX.'%')
-            ->delete();
+                        $deleted = $user->tokens()
+                            ->where('id', $record->id)
+                            ->where('name', 'like', McpTokenController::NAME_PREFIX.'%')
+                            ->delete();
 
-        if ($deleted > 0) {
-            Notification::make()
-                ->title('Токен отозван')
-                ->success()
-                ->send();
-        }
+                        if ($deleted > 0) {
+                            Notification::make()
+                                ->title('Токен отозван')
+                                ->success()
+                                ->send();
+                        }
+                    }),
+            ])
+            ->emptyStateHeading('Активных MCP-токенов пока нет')
+            ->emptyStateDescription('Нажмите «Создать MCP-токен» в правом верхнем углу, чтобы подключить Claude Desktop, Cursor или другого агента.')
+            ->emptyStateIcon(Heroicon::OutlinedKey);
     }
 
     public function dismissToken(): void
     {
         $this->plainTextToken = null;
         $this->createdTokenName = null;
-    }
-
-    /**
-     * @return Collection<int, array{id: int, name: string, created_at: string, last_used_at: string, expires_at: string}>
-     */
-    public function getTokens(): Collection
-    {
-        /** @var User $user */
-        $user = auth()->user();
-
-        return $user->tokens()
-            ->where('name', 'like', McpTokenController::NAME_PREFIX.'%')
-            ->latest('id')
-            ->get()
-            ->map(fn (PersonalAccessToken $token) => [
-                'id' => $token->id,
-                'name' => Str::after($token->name, McpTokenController::NAME_PREFIX),
-                'created_at' => $token->created_at?->timezone(config('app.timezone'))->format('d.m.Y H:i') ?? '—',
-                'last_used_at' => $token->last_used_at?->timezone(config('app.timezone'))->format('d.m.Y H:i') ?? 'Не использовался',
-                'expires_at' => $token->expires_at?->timezone(config('app.timezone'))->format('d.m.Y') ?? 'Бессрочно',
-            ]);
     }
 
     public function getMcpUrl(): string
@@ -149,5 +188,19 @@ class McpTokens extends Page
                 ],
             ],
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * @return Builder<PersonalAccessToken>
+     */
+    private function tokensQuery(): Builder
+    {
+        /** @var User $user */
+        $user = auth()->user();
+
+        return PersonalAccessToken::query()
+            ->where('tokenable_type', $user->getMorphClass())
+            ->where('tokenable_id', $user->getKey())
+            ->where('name', 'like', McpTokenController::NAME_PREFIX.'%');
     }
 }

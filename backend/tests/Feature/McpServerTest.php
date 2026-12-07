@@ -444,11 +444,13 @@ class McpServerTest extends TestCase
     public function test_filament_mcp_tokens_page_is_accessible_to_managers_and_admins(): void
     {
         $manager = User::factory()->manager()->create();
+        $manager->createToken('mcp:Claude Desktop', ['mcp'], now()->addDays(90));
 
         $this->actingAs($manager)
             ->get('/admin/mcp-tokens')
             ->assertOk()
             ->assertSee('MCP-токены для ИИ-агентов')
+            ->assertSee('Claude Desktop')
             ->assertSee('/mcp/crm');
     }
 }
