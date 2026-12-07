@@ -13,4 +13,7 @@ return [
 
     // Where links in e-mails point to (Flutter web build or admin panel).
     'frontend_url' => env('FRONTEND_URL', env('APP_URL')),
+
+    // Optional user email for local stdio MCP sessions (`php artisan mcp:start crm`).
+    'mcp_user_email' => env('MCP_USER_EMAIL'),
 ];

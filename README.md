@@ -195,7 +195,7 @@ flutter run -d emulator-5554 --dart-define=API_BASE_URL=http://10.0.2.2:8088/api
 ## Тесты и проверки
 
 ```bash
-# backend: 61 SQLite-тест (API, видимость, поиск, workflow, напоминания, админка, FCM, откат S3) + стиль
+# backend: 69 SQLite-тестов (API, видимость, поиск, workflow, напоминания, админка, FCM, откат S3, MCP) + стиль
 docker compose exec app php artisan test
 docker compose exec app vendor/bin/pint --test
 
@@ -231,6 +231,39 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 | POST / DELETE | `/api/device-tokens` | регистрация / удаление FCM-токена устройства (`android \| ios \| web`) |
 
 `due_at` принимается в ISO-8601 с часовым поясом и хранится во времени `APP_TIMEZONE`. В каждом файле есть `signed_url` — ссылка на 10 минут без токена, её открывает браузер или `url_launcher`. Вход ограничен: 10 попыток в минуту на пару логин + IP.
+
+## MCP-сервер (Model Context Protocol)
+
+Backend включает официальный **`laravel/mcp`** сервер ([CrmServer.php](backend/app/Mcp/Servers/CrmServer.php)), позволяющий ИИ-агентам (Claude Desktop, Cursor, ChatGPT, n8n и др.) управлять CRM от имени авторизованного пользователя с полным соблюдением `Task::scopeVisibleTo` и `TaskPolicy`.
+
+### Подключение
+
+- **Streamable HTTP:** `POST http://localhost:8088/mcp/crm` (в продакшене `https://api.crm.example.com/mcp/crm`) с заголовком `Authorization: Bearer <sanctum-token>` (токен берётся через `POST /api/auth/login`). Отключённые сотрудники и гости отклоняются middleware `auth:sanctum` + `active`.
+- **Локальный stdio:** `docker compose exec -T -e MCP_USER_EMAIL=admin@crm.local app php artisan mcp:start crm` (без `MCP_USER_EMAIL` в stdio-режиме инструменты возвращают ошибку авторизации).
+
+Пример конфигурации MCP-клиента (Streamable HTTP):
+
+```json
+{
+  "mcpServers": {
+    "crm": {
+      "url": "http://localhost:8088/mcp/crm",
+      "headers": {
+        "Authorization": "Bearer <SANCTUM_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+### Доступные примитивы
+
+- **Инструменты (13 Tools):**
+  - Задачи: `list-tasks`, `get-task`, `create-task`, `update-task`, `delete-task`, `accept-task` (с `lockForUpdate`), `update-task-status`, `add-task-comment`
+  - Уведомления: `list-notifications`, `mark-notifications-read`
+  - Справочники и администрирование: `list-directory`, `manage-team` (админ), `manage-user` (админ; деактивация сразу отзывает токены)
+- **Ресурс (Resource):** `crm://summary` — JSON-сводка по видимым задачам, статусам, просрочкам, непрочитанным уведомлениям и ближайшим 5 дедлайнам.
+- **Промпт (Prompt):** `daily-briefing` (`focus`: `all | overdue | team`) — сценарий ежедневного брифинга по задачам и дедлайнам.
 
 ## CI/CD (GitLab → Portainer)
 
