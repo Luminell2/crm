@@ -1,7 +1,15 @@
-# CI/CD: test → build images → deploy to Portainer.
+# CI/CD:
+#   - main branch: test → build backend/web/android images → deploy to Portainer
+#   - dev / core branches: company cluster pipeline (composer → build → push → deploy)
 #
-# Runner requirements: Docker executor with privileged mode (docker:dind).
-# CI/CD variables (Settings → CI/CD → Variables):
+# Corporate CI/CD variables (dev / core, runner tag: germany):
+#   REGISTRY_DEPLOY_TOKEN             Docker registry token (user: reg)
+#   SECRET_ENV_CORE_DEV               .env contents for dev
+#   SERVICE_CORE_DEV_TOKEN_ON_CLUSTER Space/newline-separated webhook URL(s) for dev
+#   SECRET_ENV_CORE                   .env contents for core
+#   SERVICE_CORE_TOKEN_ON_CLUSTER     Space/newline-separated webhook URL(s) for core
+#
+# Standard CI/CD variables (main):
 #   WEB_API_BASE_URL          API URL baked into the Flutter web build, e.g. https://api.crm.example.com/api
 #                             (default "/api" = same origin behind a path-routing proxy)
 #   FIREBASE_WEB_VAPID_KEY    Optional override for the default Web Push VAPID key in mobile/lib/config.dart
@@ -13,30 +21,190 @@
 #   REQUIRE_RELEASE_SIGNING   Set "true" to fail android:apk if keystore env vars are missing
 # The GitLab container registry ($CI_REGISTRY_IMAGE) must be enabled.
 
+include:
+  - project: "gitlab/gitlab-templates"
+    ref: master
+    file: ".php-template-with-development.yml"
+
 stages:
   - test
+  - composer
   - build
+  - push
   - deploy
 
 variables:
-  DOCKER_TLS_CERTDIR: "/certs"
+  # Corporate cluster variables (dev / core)
+  REGISTRY_TOKEN: ${REGISTRY_DEPLOY_TOKEN}
+  ENV_CORE: ${SECRET_ENV_CORE}
+  CORE_DEPLOY_TOKEN: ${SERVICE_CORE_TOKEN_ON_CLUSTER}
+  ENV_DEV: ${SECRET_ENV_CORE_DEV}
+  DEV_DEPLOY_TOKEN: ${SERVICE_CORE_DEV_TOKEN_ON_CLUSTER}
+
+  # Standard pipeline variables (main)
   BACKEND_IMAGE: $CI_REGISTRY_IMAGE/backend
   WEB_IMAGE: $CI_REGISTRY_IMAGE/web
   FLUTTER_IMAGE: ghcr.io/cirruslabs/flutter:3.44.0
 
 .docker:
   image: docker:29
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
   services:
     - docker:29-dind
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
 
-# ---------- test ----------
+# ---------- corporate pipeline (dev / core) ----------
+
+Composer Build:
+  stage: composer
+  tags:
+    - germany
+  only:
+    - dev
+    - core
+  image: composer:2
+  artifacts:
+    paths:
+      - backend/vendor/
+    expire_in: 1 days
+    when: always
+  cache:
+    paths:
+      - backend/vendor/
+  script:
+    - cd backend
+    - composer install --ignore-platform-reqs --no-dev --no-scripts --no-ansi --no-interaction --no-progress
+
+Build Core DEV:
+  stage: build
+  tags:
+    - germany
+  only:
+    - dev
+  before_script:
+    - echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+  script:
+    - |
+      if [ -n "${ENV_DEV:-}" ]; then
+        printf '%s\n' "${ENV_DEV}" > backend/.env
+        grep -vx '\.env' backend/.dockerignore > backend/.dockerignore.tmp && mv backend/.dockerignore.tmp backend/.dockerignore
+      fi
+    - docker pull "${CI_REGISTRY_IMAGE}:dev" || true
+    - >
+      docker build
+      --pull
+      --target prod
+      --build-arg VCS_REF="${CI_COMMIT_SHA}"
+      --build-arg VCS_URL="${CI_PROJECT_URL}"
+      --cache-from "${CI_REGISTRY_IMAGE}:dev"
+      --tag "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
+      backend
+    - docker push "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
+
+Push Core DEV:
+  stage: push
+  cache: {}
+  dependencies: []
+  tags:
+    - germany
+  only:
+    - dev
+  variables:
+    GIT_STRATEGY: none
+  before_script:
+    - echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+  script:
+    - docker pull "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
+    - docker tag "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}" "${CI_REGISTRY_IMAGE}:dev"
+    - docker push "${CI_REGISTRY_IMAGE}:dev"
+
+Deploy Core DEV:
+  stage: deploy
+  cache: {}
+  dependencies: []
+  image: curlimages/curl:7.78.0
+  tags:
+    - germany
+  only:
+    - dev
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - |
+      for url in ${DEV_DEPLOY_TOKEN}; do
+        curl --fail --show-error -X POST "$url"
+      done
+
+Build Core CORE:
+  stage: build
+  tags:
+    - germany
+  only:
+    - core
+  before_script:
+    - echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+  script:
+    - |
+      if [ -n "${ENV_CORE:-}" ]; then
+        printf '%s\n' "${ENV_CORE}" > backend/.env
+        grep -vx '\.env' backend/.dockerignore > backend/.dockerignore.tmp && mv backend/.dockerignore.tmp backend/.dockerignore
+      fi
+    - docker pull "${CI_REGISTRY_IMAGE}:dev" || true
+    - >
+      docker build
+      --pull
+      --target prod
+      --build-arg VCS_REF="${CI_COMMIT_SHA}"
+      --build-arg VCS_URL="${CI_PROJECT_URL}"
+      --cache-from "${CI_REGISTRY_IMAGE}:dev"
+      --tag "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
+      backend
+    - docker push "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
+
+Push Core CORE:
+  stage: push
+  cache: {}
+  dependencies: []
+  tags:
+    - germany
+  only:
+    - core
+  variables:
+    GIT_STRATEGY: none
+  before_script:
+    - echo -n "${REGISTRY_TOKEN}" | docker login --username reg --password-stdin "${CI_REGISTRY}"
+  script:
+    - docker pull "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
+    - docker tag "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}" "${CI_REGISTRY_IMAGE}:core"
+    - docker push "${CI_REGISTRY_IMAGE}:core"
+
+Deploy Core CORE:
+  stage: deploy
+  cache: {}
+  dependencies: []
+  image: curlimages/curl:7.78.0
+  tags:
+    - germany
+  only:
+    - core
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - |
+      for url in ${CORE_DEPLOY_TOKEN}; do
+        curl --fail --show-error -X POST "$url"
+      done
+
+# ---------- test (main / feature branches) ----------
 
 backend:test:
   extends: .docker
   stage: test
   rules:
+    - if: $CI_COMMIT_BRANCH == "dev" || $CI_COMMIT_BRANCH == "core"
+      when: never
     - changes: [backend/**/*, .gitlab-ci.yml]
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
@@ -57,6 +225,8 @@ mobile:test:
   stage: test
   image: $FLUTTER_IMAGE
   rules:
+    - if: $CI_COMMIT_BRANCH == "dev" || $CI_COMMIT_BRANCH == "core"
+      when: never
     - changes: [mobile/**/*, .gitlab-ci.yml]
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   variables:
@@ -72,12 +242,12 @@ mobile:test:
     - flutter analyze
     - flutter test
 
-# ---------- build ----------
+# ---------- build (main / tags) ----------
 
 backend:image:
   extends: .docker
   stage: build
-  needs: [backend:test]
+  needs: ["backend:test"]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
@@ -93,7 +263,7 @@ backend:image:
 web:image:
   extends: .docker
   stage: build
-  needs: [mobile:test]
+  needs: ["mobile:test"]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
@@ -113,7 +283,7 @@ web:image:
 android:apk:
   stage: build
   image: $FLUTTER_IMAGE
-  needs: [mobile:test]
+  needs: ["mobile:test"]
   rules:
     - if: $CI_COMMIT_TAG
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
@@ -134,12 +304,12 @@ android:apk:
     paths: [mobile/build/app/outputs/flutter-apk/app-release.apk]
     expire_in: 30 days
 
-# ---------- deploy ----------
+# ---------- deploy (main) ----------
 
 deploy:portainer:
   stage: deploy
   image: curlimages/curl:8.17.0
-  needs: [backend:image, web:image]
+  needs: ["backend:image", "web:image"]
   environment:
     name: production
   rules:
