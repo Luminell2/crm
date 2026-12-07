@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Filament\Pages\TasksKanban;
+use App\Filament\Resources\Tasks\Pages\ListTasks;
 use App\Models\Task;
 use App\Models\Team;
 use App\Models\User;
@@ -122,5 +123,52 @@ class TasksKanbanTest extends TestCase
             ->set('scope', 'overdue')
             ->set('priority', TaskPriority::Urgent->value)
             ->assertSee('Общая срочная');
+    }
+
+    public function test_list_tasks_supports_dragging_rows_onto_tabs_in_both_directions(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $employee = User::factory()->create();
+        $team = Team::factory()->create();
+
+        $task = Task::factory()->create([
+            'title' => 'Задача в таблице',
+            'creator_id' => $admin->id,
+            'assignee_id' => $employee->id,
+            'team_id' => $team->id,
+            'status' => TaskStatus::New,
+            'due_at' => now()->addDays(2),
+        ]);
+
+        // List page renders draggable row class & drop script
+        $this->actingAs($admin)
+            ->get('/admin/tasks')
+            ->assertOk()
+            ->assertSee("crm-task-id-{$task->id}")
+            ->assertSee('moveTaskToTab');
+
+        // Open -> Overdue -> Open -> Review -> Done -> Shared
+        $component = Livewire::actingAs($admin)->test(ListTasks::class);
+
+        $component->call('moveTaskToTab', $task->id, 'overdue');
+        $this->assertTrue($task->fresh()->isOverdue());
+
+        $component->call('moveTaskToTab', $task->id, 'open');
+        $this->assertFalse($task->fresh()->isOverdue());
+        $this->assertSame(TaskStatus::New, $task->fresh()->status);
+
+        $component->call('moveTaskToTab', $task->id, 'review');
+        $this->assertSame(TaskStatus::OnReview, $task->fresh()->status);
+
+        $component->call('moveTaskToTab', $task->id, 'done');
+        $this->assertSame(TaskStatus::Done, $task->fresh()->status);
+
+        // Done -> Open reopens into InProgress
+        $component->call('moveTaskToTab', $task->id, 'open');
+        $this->assertSame(TaskStatus::InProgress, $task->fresh()->status);
+
+        $component->call('moveTaskToTab', $task->id, 'shared');
+        $this->assertNull($task->fresh()->assignee_id);
+        $this->assertSame(TaskStatus::InProgress, $task->fresh()->status);
     }
 }

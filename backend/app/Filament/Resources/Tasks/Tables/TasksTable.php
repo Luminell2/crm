@@ -79,6 +79,7 @@ class TasksTable
             ])
             // The row opens the task; view and edit live in a menu instead of two links per row.
             ->recordUrl(fn (Task $record) => TaskResource::getUrl('view', ['record' => $record]))
+            ->recordClasses(fn (Task $record) => 'crm-task-row crm-task-id-'.$record->id)
             ->recordActions([
                 ActionGroup::make([
                     ViewAction::make(),
