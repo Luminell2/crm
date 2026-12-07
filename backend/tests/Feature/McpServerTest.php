@@ -373,4 +373,82 @@ class McpServerTest extends TestCase
             ->assertOk()
             ->assertSee('просроченных задачах');
     }
+
+    public function test_mcp_tokens_api_requires_password_issues_working_token_and_revokes_safely(): void
+    {
+        $user = User::factory()->create(['password' => 'secret-pass']);
+        $other = User::factory()->create();
+
+        $sessionToken = $user->createToken('flutter', ['*']);
+        $otherMcpToken = $other->createToken('mcp:OtherClient', ['mcp']);
+
+        // Wrong password is rejected
+        $this->withToken($sessionToken->plainTextToken)
+            ->postJson('/api/mcp-tokens', [
+                'name' => 'Claude Desktop',
+                'password' => 'wrong-pass',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['password']);
+
+        // Correct password mints MCP token and returns ready JSON snippet
+        $created = $this->withToken($sessionToken->plainTextToken)
+            ->postJson('/api/mcp-tokens', [
+                'name' => 'Claude Desktop',
+                'password' => 'secret-pass',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.name', 'Claude Desktop')
+            ->assertJsonPath('config.mcpServers.crm.url', url('/mcp/crm'));
+
+        $mcpPlainToken = $created->json('token');
+        $mcpTokenId = $created->json('data.id');
+        $this->assertNotEmpty($mcpPlainToken);
+
+        // Issued MCP token authenticates POST /mcp/crm
+        $this->withToken($mcpPlainToken)
+            ->postJson('/mcp/crm', [
+                'jsonrpc' => '2.0',
+                'id' => '1',
+                'method' => 'tools/list',
+                'params' => [],
+            ])
+            ->assertOk()
+            ->assertJsonCount(13, 'result.tools');
+
+        // Listing returns only MCP tokens, never the flutter session token
+        $this->withToken($sessionToken->plainTextToken)
+            ->getJson('/api/mcp-tokens')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'Claude Desktop');
+
+        // Cannot revoke another user's token or own non-MCP session token
+        $this->withToken($sessionToken->plainTextToken)
+            ->deleteJson("/api/mcp-tokens/{$otherMcpToken->accessToken->id}")
+            ->assertStatus(404);
+
+        $this->withToken($sessionToken->plainTextToken)
+            ->deleteJson("/api/mcp-tokens/{$sessionToken->accessToken->id}")
+            ->assertStatus(404);
+
+        // Revoking MCP token deletes it without invalidating the flutter session
+        $this->withToken($sessionToken->plainTextToken)
+            ->deleteJson("/api/mcp-tokens/{$mcpTokenId}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('personal_access_tokens', ['id' => $mcpTokenId]);
+        $this->assertDatabaseHas('personal_access_tokens', ['id' => $sessionToken->accessToken->id]);
+    }
+
+    public function test_filament_mcp_tokens_page_is_accessible_to_managers_and_admins(): void
+    {
+        $manager = User::factory()->manager()->create();
+
+        $this->actingAs($manager)
+            ->get('/admin/mcp-tokens')
+            ->assertOk()
+            ->assertSee('MCP-токены для ИИ-агентов')
+            ->assertSee('/mcp/crm');
+    }
 }

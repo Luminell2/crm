@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\DeviceTokenController;
 use App\Http\Controllers\Api\DirectoryController;
+use App\Http\Controllers\Api\McpTokenController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\TaskController;
 use Illuminate\Support\Facades\Route;
@@ -36,5 +37,9 @@ Route::name('api.')->group(function () {
 
         Route::post('device-tokens', [DeviceTokenController::class, 'store'])->name('device-tokens.store');
         Route::delete('device-tokens', [DeviceTokenController::class, 'destroy'])->name('device-tokens.destroy');
+
+        Route::get('mcp-tokens', [McpTokenController::class, 'index'])->name('mcp-tokens.index');
+        Route::post('mcp-tokens', [McpTokenController::class, 'store'])->middleware('throttle:10,1')->name('mcp-tokens.store');
+        Route::delete('mcp-tokens/{tokenId}', [McpTokenController::class, 'destroy'])->whereNumber('tokenId')->name('mcp-tokens.destroy');
     });
 });

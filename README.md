@@ -195,7 +195,7 @@ flutter run -d emulator-5554 --dart-define=API_BASE_URL=http://10.0.2.2:8088/api
 ## Тесты и проверки
 
 ```bash
-# backend: 69 SQLite-тестов (API, видимость, поиск, workflow, напоминания, админка, FCM, откат S3, MCP) + стиль
+# backend: 71 SQLite-тест (API, видимость, поиск, workflow, напоминания, админка, FCM, откат S3, MCP) + стиль
 docker compose exec app php artisan test
 docker compose exec app vendor/bin/pint --test
 
@@ -203,7 +203,7 @@ docker compose exec app vendor/bin/pint --test
 # при первом запуске создайте БД тестов: docker compose exec -T pgsql psql -U crm -d postgres -c "CREATE DATABASE crm_test OWNER crm;"
 docker compose exec -e PGSQL_TEST_HOST=pgsql -e PGSQL_TEST_DATABASE=crm_test -e PGSQL_TEST_USERNAME=crm -e PGSQL_TEST_PASSWORD=secret app php artisan test --filter=PostgresConcurrencyTest
 
-# Flutter: 25 unit/widget-тестов (модели, API-клиент, хранилище токена, экраны, push)
+# Flutter: 26 unit/widget-тестов (модели, API-клиент, хранилище токена, экраны, push, MCP-токены)
 cd mobile && dart format --output=none --set-exit-if-changed lib test && flutter analyze && flutter test
 
 # контрактный тест Flutter-клиента против запущенного backend с демо-данными
@@ -229,6 +229,7 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_URL=http://localhost
 | GET | `/api/users`, `/api/teams` | справочники для формы задачи |
 | GET / POST | `/api/notifications`, `/api/notifications/{id}/read`, `/api/notifications/read-all` | лента уведомлений |
 | POST / DELETE | `/api/device-tokens` | регистрация / удаление FCM-токена устройства (`android \| ios \| web`) |
+| GET / POST / DELETE | `/api/mcp-tokens`, `/api/mcp-tokens/{id}` | выпуск (с подтверждением пароля) и отзыв MCP-токенов |
 
 `due_at` принимается в ISO-8601 с часовым поясом и хранится во времени `APP_TIMEZONE`. В каждом файле есть `signed_url` — ссылка на 10 минут без токена, её открывает браузер или `url_launcher`. Вход ограничен: 10 попыток в минуту на пару логин + IP.
 
@@ -238,7 +239,7 @@ Backend включает официальный **`laravel/mcp`** сервер (
 
 ### Подключение
 
-- **Streamable HTTP:** `POST http://localhost:8088/mcp/crm` (в продакшене `https://api.crm.example.com/mcp/crm`) с заголовком `Authorization: Bearer <sanctum-token>` (токен берётся через `POST /api/auth/login`). Отключённые сотрудники и гости отклоняются middleware `auth:sanctum` + `active`.
+- **Streamable HTTP:** `POST http://localhost:8088/mcp/crm` (в продакшене `https://api.crm.example.com/mcp/crm`) с заголовком `Authorization: Bearer <sanctum-token>`. Выпустить и скопировать токен (вместе с готовым JSON-конфигом) можно прямо в **Профиле** Flutter-приложения или на странице **«MCP-токены»** в админке (`/admin/mcp-tokens`) с подтверждением текущего пароля — и там же отозвать в один клик. Отключённые сотрудники и гости отклоняются middleware `auth:sanctum` + `active`.
 - **Локальный stdio:** `docker compose exec -T -e MCP_USER_EMAIL=admin@crm.local app php artisan mcp:start crm` (без `MCP_USER_EMAIL` в stdio-режиме инструменты возвращают ошибку авторизации).
 
 Пример конфигурации MCP-клиента (Streamable HTTP):

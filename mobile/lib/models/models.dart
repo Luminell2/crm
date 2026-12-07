@@ -268,6 +268,40 @@ class AppNotification {
   bool get isRead => readAt != null;
 }
 
+class McpToken {
+  const McpToken({required this.id, required this.name, this.lastUsedAt, this.expiresAt, this.createdAt});
+
+  factory McpToken.fromJson(Map<String, dynamic> j) => McpToken(
+    id: j['id'] as int,
+    name: j['name'] as String,
+    lastUsedAt: _date(j['last_used_at']),
+    expiresAt: _date(j['expires_at']),
+    createdAt: _date(j['created_at']),
+  );
+
+  final int id;
+  final String name;
+  final DateTime? lastUsedAt;
+  final DateTime? expiresAt;
+  final DateTime? createdAt;
+}
+
+class CreatedMcpToken {
+  const CreatedMcpToken({required this.info, required this.token, required this.mcpUrl, required this.config});
+
+  factory CreatedMcpToken.fromJson(Map<String, dynamic> j) => CreatedMcpToken(
+    info: McpToken.fromJson(j['data'] as Map<String, dynamic>),
+    token: j['token'] as String,
+    mcpUrl: j['mcp_url'] as String,
+    config: j['config'] as Map<String, dynamic>,
+  );
+
+  final McpToken info;
+  final String token;
+  final String mcpUrl;
+  final Map<String, dynamic> config;
+}
+
 /// One page of a Laravel paginated response.
 class Paged<T> {
   const Paged({required this.items, required this.currentPage, required this.lastPage, this.meta = const {}});

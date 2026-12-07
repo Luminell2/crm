@@ -136,5 +136,20 @@ class CrmApi {
 
   Future<void> markAllRead() => client.post('notifications/read-all');
 
+  Future<({List<McpToken> tokens, String mcpUrl})> mcpTokens() async {
+    final json = await client.get('mcp-tokens') as Map<String, dynamic>;
+    return (
+      tokens: [for (final t in (json['data'] as List)) McpToken.fromJson(t as Map<String, dynamic>)],
+      mcpUrl: json['mcp_url'] as String? ?? '',
+    );
+  }
+
+  Future<CreatedMcpToken> createMcpToken({required String name, required String password}) async {
+    final json = await client.post('mcp-tokens', {'name': name, 'password': password}) as Map<String, dynamic>;
+    return CreatedMcpToken.fromJson(json);
+  }
+
+  Future<void> revokeMcpToken(int id) => client.delete('mcp-tokens/$id');
+
   Task _task(dynamic json) => Task.fromJson((json as Map<String, dynamic>)['data'] as Map<String, dynamic>);
 }

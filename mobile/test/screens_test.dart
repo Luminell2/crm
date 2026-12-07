@@ -698,4 +698,107 @@ void main() {
     expect(log.any((l) => l.startsWith('POST /api/notifications/read-all')), isTrue);
     expect(find.text('Прочитать все'), findsNothing);
   });
+
+  testWidgets('ProfileScreen creates MCP token after password confirmation and revokes it', (tester) async {
+    setViewport(tester, const Size(390, 844));
+    final tokens = <Map<String, dynamic>>[];
+
+    final client = ApiClient(
+      baseUrl: 'http://api.test/api',
+      httpClient: MockClient((req) async {
+        if (req.url.path == '/api/auth/login') {
+          return jsonResponse({'token': 'tok', 'user': userJson(manager: false)});
+        }
+        if (req.url.path == '/api/notifications') {
+          return jsonResponse({
+            'data': [],
+            'meta': {'current_page': 1, 'last_page': 1, 'unread_count': 0},
+          });
+        }
+        if (req.url.path == '/api/tasks') {
+          return jsonResponse({
+            'data': [],
+            'meta': {'current_page': 1, 'last_page': 1},
+          });
+        }
+        if (req.url.path == '/api/mcp-tokens' && req.method == 'GET') {
+          return jsonResponse({'data': tokens, 'mcp_url': 'http://api.test/mcp/crm'});
+        }
+        if (req.url.path == '/api/mcp-tokens' && req.method == 'POST') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          if (body['password'] != 'password') {
+            return jsonResponse({
+              'message': 'Неверный пароль.',
+              'errors': {
+                'password': ['Неверный пароль.'],
+              },
+            }, 422);
+          }
+          final created = {
+            'id': 42,
+            'name': body['name'],
+            'expires_at': DateTime.now().add(const Duration(days: 90)).toUtc().toIso8601String(),
+          };
+          tokens.add(created);
+          return jsonResponse({
+            'data': created,
+            'token': '42|mcp-secret-token',
+            'mcp_url': 'http://api.test/mcp/crm',
+            'config': {
+              'mcpServers': {
+                'crm': {
+                  'url': 'http://api.test/mcp/crm',
+                  'headers': {'Authorization': 'Bearer 42|mcp-secret-token'},
+                },
+              },
+            },
+          }, 201);
+        }
+        if (req.url.path == '/api/mcp-tokens/42' && req.method == 'DELETE') {
+          tokens.clear();
+          return jsonResponse({'message': 'ok'});
+        }
+        return jsonResponse({'message': 'not found'}, 404);
+      }),
+    );
+
+    final session = Session(CrmApi(client));
+    await tester.pumpWidget(CrmApp(session: session));
+    await session.restore();
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('login-email')), 'ivan@crm.local');
+    await tester.enterText(find.byKey(const Key('login-password')), 'password');
+    await tester.tap(find.byKey(const Key('login-submit')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Профиль'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('MCP-доступ для ИИ-агентов'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('create-mcp-token')));
+    await tester.pumpAndSettle();
+
+    // Wrong password shows inline error
+    await tester.enterText(find.byKey(const Key('mcp-token-password')), 'wrong');
+    await tester.tap(find.byKey(const Key('mcp-token-submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('Неверный пароль.'), findsOneWidget);
+
+    // Correct password issues token and reveals one-time secret + copy buttons
+    await tester.enterText(find.byKey(const Key('mcp-token-password')), 'password');
+    await tester.tap(find.byKey(const Key('mcp-token-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('42|mcp-secret-token'), findsOneWidget);
+    expect(find.byKey(const Key('copy-mcp-token')), findsOneWidget);
+    expect(find.byKey(const Key('copy-mcp-json')), findsOneWidget);
+
+    // Revoking removes the token from the list
+    await tester.ensureVisible(find.byKey(const Key('revoke-mcp-token-42')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('revoke-mcp-token-42')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('revoke-mcp-token-42')), findsNothing);
+  });
 }
