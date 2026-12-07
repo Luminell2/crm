@@ -60,6 +60,25 @@
             color: #5eead4;
             border-color: rgba(45, 212, 191, 0.3);
         }
+        .kb-tab.is-drop-ready {
+            border-style: dashed;
+            border-color: rgba(13, 116, 128, 0.45);
+        }
+        .dark .kb-tab.is-drop-ready {
+            border-color: rgba(45, 212, 191, 0.5);
+        }
+        .kb-tab.is-drop-over {
+            border-style: solid !important;
+            border-color: #0d7480 !important;
+            background: rgba(13, 116, 128, 0.16) !important;
+            color: #0d7480 !important;
+            transform: scale(1.03);
+        }
+        .dark .kb-tab.is-drop-over {
+            border-color: #2dd4bf !important;
+            background: rgba(20, 184, 166, 0.24) !important;
+            color: #5eead4 !important;
+        }
         .kb-badge-danger {
             display: inline-flex;
             align-items: center;
@@ -333,6 +352,7 @@
             draggingId: null,
             draggingFrom: null,
             overStatus: null,
+            overBucket: null,
             startDrag(event, id, status) {
                 this.draggingId = id;
                 this.draggingFrom = status;
@@ -343,6 +363,7 @@
                 this.draggingId = null;
                 this.draggingFrom = null;
                 this.overStatus = null;
+                this.overBucket = null;
             },
             dropOn(status) {
                 const id = this.draggingId;
@@ -350,6 +371,13 @@
                 this.endDrag();
                 if (id && status && from !== status) {
                     $wire.moveTask(id, status);
+                }
+            },
+            dropOnBucket(bucket) {
+                const id = this.draggingId;
+                this.endDrag();
+                if (id && bucket) {
+                    $wire.moveTaskToBucket(id, bucket);
                 }
             }
         }"
@@ -360,6 +388,11 @@
                     type="button"
                     wire:click="$set('scope', 'all')"
                     class="kb-tab {{ $scope === 'all' ? 'is-active' : '' }}"
+                    :class="{ 'is-drop-ready': draggingId !== null, 'is-drop-over': overBucket === 'all' }"
+                    x-on:dragover.prevent="if (draggingId) overBucket = 'all'"
+                    x-on:dragleave="if (!$el.contains($event.relatedTarget)) overBucket = null"
+                    x-on:drop.prevent="dropOnBucket('all')"
+                    title="Перетащите просроченную задачу сюда, чтобы снять просрочку (срок на завтра)"
                 >
                     Все
                 </button>
@@ -367,6 +400,11 @@
                     type="button"
                     wire:click="$set('scope', 'overdue')"
                     class="kb-tab {{ $scope === 'overdue' ? 'is-active' : '' }}"
+                    :class="{ 'is-drop-ready': draggingId !== null, 'is-drop-over': overBucket === 'overdue' }"
+                    x-on:dragover.prevent="if (draggingId) overBucket = 'overdue'"
+                    x-on:dragleave="if (!$el.contains($event.relatedTarget)) overBucket = null"
+                    x-on:drop.prevent="dropOnBucket('overdue')"
+                    title="Перетащите задачу сюда, чтобы отметить просроченной"
                 >
                     Просроченные
                     @if ($overdueCount > 0)
@@ -377,6 +415,11 @@
                     type="button"
                     wire:click="$set('scope', 'shared')"
                     class="kb-tab {{ $scope === 'shared' ? 'is-active' : '' }}"
+                    :class="{ 'is-drop-ready': draggingId !== null, 'is-drop-over': overBucket === 'shared' }"
+                    x-on:dragover.prevent="if (draggingId) overBucket = 'shared'"
+                    x-on:dragleave="if (!$el.contains($event.relatedTarget)) overBucket = null"
+                    x-on:drop.prevent="dropOnBucket('shared')"
+                    title="Перетащите задачу сюда, чтобы вернуть в общие задачи команды"
                 >
                     Общие, не взяты
                 </button>
@@ -384,6 +427,11 @@
                     type="button"
                     wire:click="$set('scope', 'mine')"
                     class="kb-tab {{ $scope === 'mine' ? 'is-active' : '' }}"
+                    :class="{ 'is-drop-ready': draggingId !== null, 'is-drop-over': overBucket === 'mine' }"
+                    x-on:dragover.prevent="if (draggingId) overBucket = 'mine'"
+                    x-on:dragleave="if (!$el.contains($event.relatedTarget)) overBucket = null"
+                    x-on:drop.prevent="dropOnBucket('mine')"
+                    title="Перетащите задачу сюда, чтобы назначить её на себя"
                 >
                     Мои
                 </button>
@@ -405,7 +453,7 @@
         </div>
 
         <div class="kb-hint">
-            Перетащите карточку мышью в любую колонку, чтобы сменить статус задачи в обе стороны. Просроченные задачи подсвечены красным бейджем.
+            Перетащите карточку в любую колонку (смена статуса туда и обратно) или прямо на вкладки сверху: «Просроченные», «Общие, не взяты», «Мои» (или на «Все», чтобы снять просрочку).
         </div>
 
         <div class="kb-board">

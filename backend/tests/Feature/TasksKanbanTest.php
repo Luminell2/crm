@@ -171,4 +171,34 @@ class TasksKanbanTest extends TestCase
         $this->assertNull($task->fresh()->assignee_id);
         $this->assertSame(TaskStatus::InProgress, $task->fresh()->status);
     }
+
+    public function test_kanban_allows_dropping_cards_onto_overdue_shared_mine_and_all_tabs(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $employee = User::factory()->create();
+        $team = Team::factory()->create();
+
+        $task = Task::factory()->create([
+            'title' => 'Канбан бакеты',
+            'creator_id' => $admin->id,
+            'assignee_id' => $employee->id,
+            'team_id' => $team->id,
+            'status' => TaskStatus::New,
+            'due_at' => now()->addDays(2),
+        ]);
+
+        $kanban = Livewire::actingAs($admin)->test(TasksKanban::class);
+
+        $kanban->call('moveTaskToBucket', $task->id, 'overdue');
+        $this->assertTrue($task->fresh()->isOverdue());
+
+        $kanban->call('moveTaskToBucket', $task->id, 'all');
+        $this->assertFalse($task->fresh()->isOverdue());
+
+        $kanban->call('moveTaskToBucket', $task->id, 'shared');
+        $this->assertNull($task->fresh()->assignee_id);
+
+        $kanban->call('moveTaskToBucket', $task->id, 'mine');
+        $this->assertSame($admin->id, $task->fresh()->assignee_id);
+    }
 }
