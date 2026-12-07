@@ -6,6 +6,7 @@ import 'package:crm_tasks/api/crm_api.dart';
 import 'package:crm_tasks/main.dart';
 import 'package:crm_tasks/services/push_service.dart';
 import 'package:crm_tasks/state/session.dart';
+import 'package:crm_tasks/state/token_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -319,6 +320,28 @@ void main() {
     await afterLogout.restore();
     expect(afterLogout.isLoggedIn, isFalse);
   });
+
+  test('login succeeds with in-memory fallback when SecureTokenStore throws', () async {
+    final log = <String>[];
+    final store = SecureTokenStore(storage: _ThrowingSecureStorage());
+    final session = Session(
+      CrmApi(
+        ApiClient(
+          baseUrl: 'http://api.test/api',
+          httpClient: fakeBackend(log: log),
+        ),
+      ),
+      tokenStore: store,
+    );
+
+    await session.login('ivan@crm.local', 'password');
+    expect(session.isLoggedIn, isTrue);
+    expect(await store.read(), isNotNull);
+
+    await session.logout();
+    expect(session.isLoggedIn, isFalse);
+    expect(await store.read(), isNull);
+  });
 }
 
 class _FakePushService implements PushService {
@@ -356,4 +379,42 @@ class _FakePushService implements PushService {
     foreground.close();
     opened.close();
   }
+}
+
+class _ThrowingSecureStorage extends FlutterSecureStorage {
+  const _ThrowingSecureStorage();
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) => Future.error(UnsupportedError('WebCrypto unavailable over plain HTTP'));
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) => Future.error(UnsupportedError('WebCrypto unavailable over plain HTTP'));
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) => Future.error(UnsupportedError('WebCrypto unavailable over plain HTTP'));
 }

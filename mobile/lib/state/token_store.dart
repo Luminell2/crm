@@ -8,6 +8,8 @@ abstract interface class TokenStore {
 }
 
 /// Hardware-backed Keychain / Keystore (WebCrypto on HTTPS/localhost) storage.
+/// Falls back to in-memory storage when platform crypto is unavailable (e.g.
+/// Web over plain HTTP on a LAN IP where `window.crypto.subtle` is undefined).
 class SecureTokenStore implements TokenStore {
   SecureTokenStore({FlutterSecureStorage? storage}) : _storage = storage ?? _defaultStorage;
 
@@ -17,13 +19,34 @@ class SecureTokenStore implements TokenStore {
   );
 
   final FlutterSecureStorage _storage;
+  String? _fallbackToken;
 
   @override
-  Future<String?> read() => _storage.read(key: _tokenKey);
+  Future<String?> read() async {
+    try {
+      return await _storage.read(key: _tokenKey);
+    } catch (_) {
+      return _fallbackToken;
+    }
+  }
 
   @override
-  Future<void> write(String token) => _storage.write(key: _tokenKey, value: token);
+  Future<void> write(String token) async {
+    _fallbackToken = token;
+    try {
+      await _storage.write(key: _tokenKey, value: token);
+    } catch (_) {
+      // Non-secure Web context (plain HTTP on LAN IP) lacks WebCrypto; keep in-memory.
+    }
+  }
 
   @override
-  Future<void> delete() => _storage.delete(key: _tokenKey);
+  Future<void> delete() async {
+    _fallbackToken = null;
+    try {
+      await _storage.delete(key: _tokenKey);
+    } catch (_) {
+      // Best-effort cleanup when platform storage is unavailable.
+    }
+  }
 }
