@@ -164,7 +164,26 @@ flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8088/api
 flutter run -d emulator-5554 --dart-define=API_BASE_URL=http://10.0.2.2:8088/api
 ```
 
-Без локального Flutter SDK веб-версию можно собрать в Docker: `docker build --build-arg API_BASE_URL=http://localhost:8088/api -t crm-web mobile && docker run -p 8081:8080 crm-web`.
+Без локального Flutter SDK веб-версию можно собрать в Docker: `docker build --build-arg API_BASE_URL=http://localhost:8088/api -t crm-web mobile && docker run -d --name crm-web -p 8081:8080 crm-web`.
+
+#### Открыть с телефона по Wi-Fi
+
+Чтобы проверить мобильный интерфейс на реальном телефоне (без установки Xcode / Android Studio), телефон и компьютер должны быть в одной сети Wi-Fi:
+
+1. Узнайте локальный IP компьютера:
+   - macOS: `ipconfig getifaddr en0`
+   - Linux: `hostname -I | awk '{print $1}'`
+   - Windows: `ipconfig` (строка `IPv4 Address`)
+2. Соберите `crm-web`, указав этот IP вместо `localhost` (на телефоне `localhost` указывает на сам телефон):
+   ```bash
+   LAN_IP=192.168.0.106 # подставьте свой IP
+   docker build --build-arg API_BASE_URL=http://${LAN_IP}:8088/api -t crm-web mobile
+   docker rm -f crm-web 2>/dev/null || true
+   docker run -d --name crm-web -p 8081:8080 crm-web
+   ```
+3. Откройте на телефоне `http://<IP_КОМПЬЮТЕРА>:8081` и войдите под любым демо-аккаунтом (например, `ivan@crm.local` / `password`). В Safari или Chrome можно нажать «На экран Домой», чтобы открыть клиент на весь экран как приложение.
+
+> По локальному HTTP (не HTTPS и не `localhost`) браузеры отключают WebCrypto, поэтому токен сессии хранится в памяти вкладки до её обновления. На продакшене по HTTPS токен сохраняется в защищённом хранилище.
 
 ## Тесты и проверки
 
@@ -177,7 +196,7 @@ docker compose exec app vendor/bin/pint --test
 # при первом запуске создайте БД тестов: docker compose exec -T pgsql psql -U crm -d postgres -c "CREATE DATABASE crm_test OWNER crm;"
 docker compose exec -e PGSQL_TEST_HOST=pgsql -e PGSQL_TEST_DATABASE=crm_test -e PGSQL_TEST_USERNAME=crm -e PGSQL_TEST_PASSWORD=secret app php artisan test --filter=PostgresConcurrencyTest
 
-# Flutter: 24 unit/widget-теста (модели, API-клиент, хранилище токена, экраны, push)
+# Flutter: 25 unit/widget-тестов (модели, API-клиент, хранилище токена, экраны, push)
 cd mobile && dart format --output=none --set-exit-if-changed lib test && flutter analyze && flutter test
 
 # контрактный тест Flutter-клиента против запущенного backend с демо-данными
