@@ -152,7 +152,14 @@ docker compose exec app php artisan migrate --seed
 
 Порты переопределяются переменными `APP_PORT`, `MAILPIT_PORT`, `MINIO_PORT`, `MINIO_CONSOLE_PORT`, `DB_FORWARD_PORT`.
 
-Демо-пользователи (пароль у всех `password`): `admin@crm.local`, `manager@crm.local` (руководитель), `ivan@crm.local`, `maria@crm.local` (сотрудники команды «Отдел разработки»).
+**Демо-пользователи** *(пароль у всех: `password`)*:
+- **Админка (`http://localhost:8088/admin`):**
+  - `admin@crm.local` / `password` *(администратор)*
+  - `manager@crm.local` / `password` *(руководитель)*
+- **Клиент Flutter (`http://localhost:8081`):**
+  - `ivan@crm.local` / `password` *(сотрудник)*
+  - `maria@crm.local` / `password` *(сотрудник)*
+  - *(под `admin@crm.local` и `manager@crm.local` сюда тоже можно войти)*
 
 ### Flutter
 
