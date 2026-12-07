@@ -3,10 +3,13 @@
 namespace App\Filament\Resources\Tasks\Pages;
 
 use App\Enums\TaskStatus;
+use App\Filament\Pages\TasksKanban;
 use App\Filament\Resources\Tasks\TaskResource;
+use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 
 class ListTasks extends ListRecords
@@ -16,6 +19,11 @@ class ListTasks extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('kanbanView')
+                ->label('Канбан')
+                ->icon(Heroicon::OutlinedViewColumns)
+                ->color('gray')
+                ->url(TasksKanban::getUrl()),
             CreateAction::make(),
         ];
     }
