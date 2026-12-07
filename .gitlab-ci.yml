@@ -21,10 +21,8 @@
 #   REQUIRE_RELEASE_SIGNING   Set "true" to fail android:apk if keystore env vars are missing
 # The GitLab container registry ($CI_REGISTRY_IMAGE) must be enabled.
 
-include:
-  - project: "gitlab/gitlab-templates"
-    ref: master
-    file: ".php-template-with-development.yml"
+# Note: the corporate `.php-template-with-development.yml` jobs are inlined below
+# directly because this account does not have read access to `gitlab/gitlab-templates`.
 
 stages:
   - test
