@@ -52,7 +52,7 @@ class TasksTable
                     ->sortable(),
                 TextColumn::make('due_at')
                     ->label('Срок / актуальность')
-                    ->formatStateUsing(function (Task $record): string {
+                    ->getStateUsing(function (Task $record): string {
                         if ($record->isBacklog()) {
                             return $record->relevant_until
                                 ? 'Актуально до '.$record->relevant_until->format('d.m.Y')

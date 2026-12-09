@@ -138,10 +138,11 @@ class TaskBacklogTest extends TestCase
         $this->assertSame(TaskStatus::Backlog, $activeTask->status);
         $this->assertNull($activeTask->due_at);
 
-        // Backlog tab shows both backlog tasks
+        // Backlog tab shows both backlog tasks and displays "Актуально до" even when due_at is null
         Livewire::withQueryParams(['tab' => 'backlog'])
             ->test(ListTasks::class)
-            ->assertCanSeeTableRecords([$backlogTask, $activeTask]);
+            ->assertCanSeeTableRecords([$backlogTask, $activeTask])
+            ->assertSee('Актуально до '.now()->addDays(10)->format('d.m.Y'));
 
         // Kanban can move a backlog task into InProgress
         Livewire::test(TasksKanban::class)
