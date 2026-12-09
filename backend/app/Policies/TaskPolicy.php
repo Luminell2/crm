@@ -25,32 +25,24 @@ class TaskPolicy
     }
 
     /**
-     * Editing is for the people responsible for the task: admins, its creator,
-     * the assignee's manager and the lead of its team. Being the assignee or
-     * just a team member is not enough, even for a manager.
+     * Full team mode: any active user can edit and move tasks across the board.
      */
     public function update(User $user, Task $task): bool
     {
-        if (! $this->create($user)) {
-            return false;
-        }
-
-        if ($user->isAdmin() || $task->creator_id === $user->id) {
-            return true;
-        }
-
-        return ($task->assignee_id && $user->subordinates()->whereKey($task->assignee_id)->exists())
-            || ($task->team_id && $user->ledTeams()->whereKey($task->team_id)->exists());
+        return $this->create($user);
     }
 
+    /**
+     * Only admins and the task's creator may delete or restore a task.
+     */
     public function delete(User $user, Task $task): bool
     {
-        return $this->update($user, $task);
+        return $user->is_active && ($user->isAdmin() || $task->creator_id === $user->id);
     }
 
     public function restore(User $user, Task $task): bool
     {
-        return $this->update($user, $task);
+        return $this->delete($user, $task);
     }
 
     public function forceDelete(User $user, Task $task): bool
@@ -100,6 +92,6 @@ class TaskPolicy
     public function deleteAttachment(User $user, Task $task, TaskAttachment $attachment): bool
     {
         return ($user->is_active && $attachment->user_id === $user->id && $this->view($user, $task))
-            || $this->update($user, $task);
+            || $this->delete($user, $task);
     }
 }

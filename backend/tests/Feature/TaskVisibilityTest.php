@@ -22,7 +22,7 @@ class TaskVisibilityTest extends TestCase
         Storage::fake('s3');
     }
 
-    public function test_employee_sees_only_own_and_team_shared_tasks(): void
+    public function test_active_users_see_all_tasks_and_scope_filters_work(): void
     {
         ['manager' => $m, 'alice' => $alice, 'bob' => $bob, 'outsider' => $out, 'team' => $team] = $this->org();
 
@@ -32,17 +32,18 @@ class TaskVisibilityTest extends TestCase
         $foreign = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $out->id]);
 
         $ids = $this->actingAs($alice)->getJson('/api/tasks')->assertOk()->json('data.*.id');
-        $this->assertEqualsCanonicalizing([$own->id, $shared->id], $ids);
+        $this->assertEqualsCanonicalizing([$own->id, $shared->id, $bobs->id, $foreign->id], $ids);
 
         $this->getJson('/api/tasks?scope=mine')->assertJsonPath('data.0.id', $own->id)->assertJsonCount(1, 'data');
         $this->getJson('/api/tasks?scope=shared')->assertJsonPath('data.0.id', $shared->id)->assertJsonCount(1, 'data');
 
-        $this->getJson("/api/tasks/{$bobs->id}")->assertForbidden()->assertExactJson(['message' => 'Недостаточно прав.']);
+        $this->getJson("/api/tasks/{$bobs->id}")->assertOk();
         $this->getJson('/api/tasks/999999')->assertNotFound()->assertExactJson(['message' => 'Не найдено.']);
-        $this->getJson("/api/tasks/{$foreign->id}")->assertForbidden();
+        $this->getJson("/api/tasks/{$foreign->id}")->assertOk();
         $this->getJson("/api/tasks/{$shared->id}")->assertOk()->assertJsonPath('data.permissions.accept', true);
 
-        $this->actingAs($out)->getJson("/api/tasks/{$shared->id}")->assertForbidden();
+        $inactive = User::factory()->inactive()->create();
+        $this->actingAs($inactive)->getJson("/api/tasks/{$shared->id}")->assertUnauthorized();
     }
 
     public function test_search_matches_title_regardless_of_case_and_escapes_wildcards(): void
@@ -65,7 +66,7 @@ class TaskVisibilityTest extends TestCase
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $under->id);
     }
 
-    public function test_employee_cannot_download_files_of_someone_elses_task(): void
+    public function test_active_users_can_download_task_files_and_signed_urls_work(): void
     {
         ['manager' => $m, 'alice' => $alice, 'bob' => $bob] = $this->org();
         $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $bob->id]);
@@ -75,9 +76,9 @@ class TaskVisibilityTest extends TestCase
             'disk' => 's3', 'path' => 'tasks/x/spec.pdf', 'original_name' => 'spec.pdf', 'mime_type' => 'application/pdf', 'size' => 6,
         ]);
 
-        $this->actingAs($alice)->get("/api/attachments/{$file->id}/download")->assertForbidden();
-        $this->actingAs($alice)->postJson("/api/tasks/{$task->id}/comments", ['body' => 'hi'])->assertForbidden();
-        $this->actingAs($alice)->patchJson("/api/tasks/{$task->id}/status", ['status' => 'done'])->assertForbidden();
+        $this->actingAs($alice)->get("/api/attachments/{$file->id}/download")->assertOk();
+        $this->actingAs($alice)->postJson("/api/tasks/{$task->id}/comments", ['body' => 'hi'])->assertCreated();
+        $this->actingAs($alice)->deleteJson("/api/attachments/{$file->id}")->assertForbidden();
 
         $response = $this->actingAs($bob)->get("/api/attachments/{$file->id}/download")->assertOk();
         $this->assertSame('secret', $response->streamedContent());
@@ -89,7 +90,7 @@ class TaskVisibilityTest extends TestCase
         $this->get(preg_replace('/signature=\w+/', 'signature=deadbeef', $signed))->assertForbidden();
     }
 
-    public function test_manager_sees_subordinates_and_created_tasks_admin_sees_all(): void
+    public function test_all_active_roles_see_workspace_tasks_while_inactive_users_see_none(): void
     {
         ['manager' => $m, 'alice' => $alice, 'outsider' => $out] = $this->org();
         $otherManager = User::factory()->manager()->create();
@@ -99,11 +100,13 @@ class TaskVisibilityTest extends TestCase
         $unrelated = Task::factory()->create(['creator_id' => $otherManager->id, 'assignee_id' => $out->id]);
 
         $ids = $this->actingAs($m)->getJson('/api/tasks')->json('data.*.id');
-        $this->assertEqualsCanonicalizing([$subordinate->id, $created->id], $ids);
-        $this->getJson("/api/tasks/{$unrelated->id}")->assertForbidden();
+        $this->assertEqualsCanonicalizing([$subordinate->id, $created->id, $unrelated->id], $ids);
 
         $admin = User::factory()->admin()->create();
         $this->assertCount(3, $this->actingAs($admin)->getJson('/api/tasks')->json('data'));
+
+        $inactive = User::factory()->inactive()->create();
+        $this->assertSame(0, Task::query()->visibleTo($inactive)->count());
     }
 
     public function test_filters_by_status_priority_and_overdue(): void

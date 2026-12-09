@@ -44,7 +44,7 @@ class TasksKanbanTest extends TestCase
             ->assertOk()
             ->assertSee('Канбан-доска задач')
             ->assertSee('Видимая задача')
-            ->assertDontSee('Чужая скрытая задача')
+            ->assertSee('Чужая скрытая задача')
             ->assertSee('Новая')
             ->assertSee('В работе')
             ->assertSee('На проверке')
@@ -110,12 +110,12 @@ class TasksKanbanTest extends TestCase
             'status' => TaskStatus::New,
         ]);
 
-        // Manager cannot move a task they cannot see/manage
+        // Full team mode: active user can move any visible task on the board
         Livewire::actingAs($manager)
             ->test(TasksKanban::class)
             ->call('moveTask', $foreign->id, TaskStatus::Done->value);
 
-        $this->assertSame(TaskStatus::New, $foreign->fresh()->status);
+        $this->assertSame(TaskStatus::Done, $foreign->fresh()->status);
 
         // Overdue & priority filters work
         Livewire::actingAs($manager)
@@ -202,7 +202,7 @@ class TasksKanbanTest extends TestCase
         $this->assertSame($admin->id, $task->fresh()->assignee_id);
     }
 
-    public function test_employee_kanban_hides_create_button_and_allows_dragging_shared_task_to_mine(): void
+    public function test_employee_kanban_shows_create_button_and_allows_full_team_workflow(): void
     {
         $manager = User::factory()->manager()->create();
         $employee = User::factory()->create();
@@ -220,7 +220,7 @@ class TasksKanbanTest extends TestCase
 
         $kanban = Livewire::actingAs($employee)
             ->test(TasksKanban::class)
-            ->assertActionHidden('createTask');
+            ->assertActionVisible('createTask');
 
         $this->assertTrue($kanban->instance()->canMove($sharedTask));
 
@@ -230,11 +230,11 @@ class TasksKanbanTest extends TestCase
         $this->assertSame($employee->id, $sharedTask->assignee_id);
         $this->assertSame(TaskStatus::InProgress, $sharedTask->status);
 
-        // Employee can move their task to OnReview, but cannot cancel it (manager-only).
+        // Full team mode: employee can move tasks to any status including OnReview and Cancelled.
         $kanban->call('moveTask', $sharedTask->id, TaskStatus::OnReview->value);
         $this->assertSame(TaskStatus::OnReview, $sharedTask->fresh()->status);
 
         $kanban->call('moveTask', $sharedTask->id, TaskStatus::Cancelled->value);
-        $this->assertSame(TaskStatus::OnReview, $sharedTask->fresh()->status);
+        $this->assertSame(TaskStatus::Cancelled, $sharedTask->fresh()->status);
     }
 }

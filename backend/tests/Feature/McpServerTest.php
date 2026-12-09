@@ -155,26 +155,33 @@ class McpServerTest extends TestCase
             'assignee_id' => $other->id,
         ]);
 
-        // List shows own + shared, hides foreign
+        // Full team mode: list shows all active workspace tasks
         CrmServer::actingAs($ivan)
             ->tool(ListTasksTool::class, ['scope' => 'all'])
             ->assertOk()
-            ->assertStructuredContentCount(2, 'tasks')
-            ->assertDontSee('Чужая задача');
+            ->assertStructuredContentCount(3, 'tasks')
+            ->assertSee('Чужая задача');
 
-        // Direct get on foreign task is denied
+        // Direct get on teammate's task is allowed
         CrmServer::actingAs($ivan)
             ->tool(GetTaskTool::class, ['task_id' => $foreign->id])
-            ->assertHasErrors(['Недостаточно прав']);
+            ->assertOk()
+            ->assertStructuredContentPath('task.id', $foreign->id);
 
-        // Employee cannot create tasks
+        // Employee can create tasks in full team mode
         CrmServer::actingAs($ivan)
             ->tool(CreateTaskTool::class, [
-                'title' => 'Попытка создать',
+                'title' => 'Новая задача от сотрудника',
                 'assignee_id' => $ivan->id,
                 'priority' => TaskPriority::High->value,
                 'due_at' => now()->addDay()->toIso8601String(),
             ])
+            ->assertOk()
+            ->assertStructuredContentPath('task.title', 'Новая задача от сотрудника');
+
+        // Employee cannot delete a task created by someone else
+        CrmServer::actingAs($ivan)
+            ->tool(DeleteTaskTool::class, ['task_id' => $foreign->id])
             ->assertHasErrors(['Недостаточно прав']);
 
         // Accept shared task via TaskWorkflow
@@ -186,15 +193,7 @@ class McpServerTest extends TestCase
 
         Notification::assertSentTo($manager, TaskStatusChanged::class);
 
-        // Employee cannot cancel a task
-        CrmServer::actingAs($ivan)
-            ->tool(UpdateTaskStatusTool::class, [
-                'task_id' => $mine->id,
-                'status' => TaskStatus::Cancelled->value,
-            ])
-            ->assertHasErrors(['Этот статус может поставить только руководитель.']);
-
-        // Employee can move own task to on_review and comment
+        // Employee can move task to on_review, cancel, and comment
         CrmServer::actingAs($ivan)
             ->tool(UpdateTaskStatusTool::class, [
                 'task_id' => $mine->id,
@@ -213,12 +212,12 @@ class McpServerTest extends TestCase
 
         Notification::assertSentTo($manager, TaskCommented::class);
 
-        // Employee directory shows own team only and no full user list
+        // Employee directory shows teams and active users for task assignment
         CrmServer::actingAs($ivan)
             ->tool(ListDirectoryTool::class)
             ->assertOk()
             ->assertStructuredContentCount(1, 'teams')
-            ->assertStructuredContentCount(0, 'users');
+            ->assertStructuredContentCount(3, 'users');
     }
 
     public function test_manager_can_create_update_delete_tasks_and_manage_notifications(): void

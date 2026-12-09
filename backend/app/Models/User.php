@@ -62,10 +62,10 @@ class User extends Authenticatable implements FilamentUser
         return $this->role === UserRole::Admin;
     }
 
-    /** Admins and managers create, assign and edit tasks. */
+    /** All active team members can create, assign and edit tasks. */
     public function canManageTasks(): bool
     {
-        return in_array($this->role, [UserRole::Admin, UserRole::Manager], true);
+        return $this->is_active;
     }
 
     public function manager(): BelongsTo

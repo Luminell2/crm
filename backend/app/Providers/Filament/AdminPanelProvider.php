@@ -34,7 +34,7 @@ class AdminPanelProvider extends PanelProvider
                 'primary' => self::brandScale(),
                 'gray' => Color::Slate,
             ])
-            ->font('Onest', url: asset('fonts/onest/onest.css'), provider: LocalFontProvider::class)
+            ->font('Onest', url: '/fonts/onest/onest.css', provider: LocalFontProvider::class)
             ->databaseNotifications()
             ->databaseNotificationsPolling('60s')
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')

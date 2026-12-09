@@ -76,10 +76,10 @@ class AuthTest extends TestCase
 
         $this->actingAs($employee)->get('/admin')->assertOk();
         $this->actingAs($employee)->get('/admin/tasks')->assertOk();
+        $this->actingAs($employee)->get('/admin/tasks/create')->assertOk();
         $this->actingAs($employee)->get('/admin/tasks-kanban')->assertOk();
         $this->actingAs($employee)->get('/admin/teams')->assertForbidden();
         $this->actingAs($employee)->get('/admin/users')->assertForbidden();
-        $this->actingAs($employee)->get('/admin/tasks/create')->assertForbidden();
 
         $this->actingAs($inactive)->get('/admin')->assertForbidden();
         $this->actingAs($manager)->get('/admin')->assertOk();

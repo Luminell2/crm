@@ -79,27 +79,15 @@ class Task extends Model
     }
 
     /**
-     * Tasks a user may see: their own, unassigned tasks of their teams and,
-     * for managers, tasks they created or that belong to their people/teams.
+     * Full team visibility: every active user can see all tasks in the workspace.
      */
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {
-        if ($user->isAdmin()) {
-            return $query;
+        if (! $user->is_active) {
+            return $query->whereRaw('1 = 0');
         }
 
-        return $query->where(function (Builder $q) use ($user) {
-            $q->where('assignee_id', $user->id)
-                ->orWhere(fn (Builder $shared) => $shared
-                    ->whereNull('assignee_id')
-                    ->whereIn('team_id', $user->teams()->select('teams.id')));
-
-            if ($user->canManageTasks()) {
-                $q->orWhere('creator_id', $user->id)
-                    ->orWhereIn('assignee_id', $user->subordinates()->select('id'))
-                    ->orWhereIn('team_id', $user->ledTeams()->select('id'));
-            }
-        });
+        return $query;
     }
 
     public function scopeShared(Builder $query): Builder

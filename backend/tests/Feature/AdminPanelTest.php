@@ -191,14 +191,14 @@ class AdminPanelTest extends TestCase
         Notification::assertSentTo($bob, TaskAssigned::class);
     }
 
-    public function test_manager_list_is_scoped_and_users_page_is_admin_only(): void
+    public function test_manager_list_shows_all_tasks_and_users_page_is_admin_only(): void
     {
         ['manager' => $m, 'alice' => $alice, 'outsider' => $out] = $this->org();
         $mine = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id]);
         $foreign = Task::factory()->create(['assignee_id' => $out->id]);
         $this->actingAs($m);
 
-        Livewire::test(ListTasks::class)->assertCanSeeTableRecords([$mine])->assertCanNotSeeTableRecords([$foreign]);
+        Livewire::test(ListTasks::class)->assertCanSeeTableRecords([$mine, $foreign]);
         $this->get('/admin/users')->assertForbidden();
 
         $this->actingAs(User::factory()->admin()->create());
@@ -207,7 +207,7 @@ class AdminPanelTest extends TestCase
 
     public function test_list_tabs_and_attention_widget_pick_the_right_tasks(): void
     {
-        ['manager' => $m, 'alice' => $alice, 'outsider' => $out, 'team' => $team] = $this->org();
+        ['manager' => $m, 'alice' => $alice, 'team' => $team] = $this->org();
         $make = fn (array $attrs) => Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, ...$attrs]);
         $overdue = $make(['status' => TaskStatus::InProgress, 'due_at' => now()->subHour()]);
         $review = $make(['status' => TaskStatus::OnReview, 'due_at' => now()->addWeek()]);
@@ -216,15 +216,14 @@ class AdminPanelTest extends TestCase
         $shared = $make(['assignee_id' => null, 'team_id' => $team->id, 'status' => TaskStatus::New, 'due_at' => now()->addWeek()]);
         $trashed = $make(['status' => TaskStatus::OnReview, 'due_at' => now()->subHour()]);
         $trashed->delete();
-        $foreign = Task::factory()->create(['assignee_id' => $out->id, 'status' => TaskStatus::OnReview, 'due_at' => now()->subHour()]);
         $this->actingAs($m);
 
         $tab = fn (string $key) => Livewire::withQueryParams(['tab' => $key])->test(ListTasks::class);
-        $tab('overdue')->assertCanSeeTableRecords([$overdue])->assertCanNotSeeTableRecords([$review, $later, $done, $shared, $foreign, $trashed]);
-        $tab('review')->assertCanSeeTableRecords([$review])->assertCanNotSeeTableRecords([$overdue, $later, $foreign, $trashed]);
+        $tab('overdue')->assertCanSeeTableRecords([$overdue])->assertCanNotSeeTableRecords([$review, $later, $done, $shared, $trashed]);
+        $tab('review')->assertCanSeeTableRecords([$review])->assertCanNotSeeTableRecords([$overdue, $later, $trashed]);
         $tab('shared')->assertCanSeeTableRecords([$shared])->assertCanNotSeeTableRecords([$overdue, $review, $later, $trashed]);
-        $tab('open')->assertCanSeeTableRecords([$overdue, $review, $later, $shared])->assertCanNotSeeTableRecords([$done, $foreign, $trashed]);
-        $tab('done')->assertCanSeeTableRecords([$done])->assertCanNotSeeTableRecords([$overdue, $review, $later, $shared, $foreign, $trashed]);
+        $tab('open')->assertCanSeeTableRecords([$overdue, $review, $later, $shared])->assertCanNotSeeTableRecords([$done, $trashed]);
+        $tab('done')->assertCanSeeTableRecords([$done])->assertCanNotSeeTableRecords([$overdue, $review, $later, $shared, $trashed]);
 
         $tabs = $tab('all')->instance()->getTabs();
         $this->assertSame('1', $tabs['overdue']->getBadge());
@@ -233,7 +232,7 @@ class AdminPanelTest extends TestCase
 
         Livewire::test(TasksNeedingAttention::class)
             ->assertCanSeeTableRecords([$overdue, $review])
-            ->assertCanNotSeeTableRecords([$later, $done, $shared, $foreign, $trashed]);
+            ->assertCanNotSeeTableRecords([$later, $done, $shared, $trashed]);
     }
 
     public function test_attention_widget_limits_to_ten_tasks_ordered_by_due_date(): void
@@ -353,17 +352,16 @@ class AdminPanelTest extends TestCase
 
         $this->actingAs($alice);
 
-        // Task list hides manager-only filters and shows the shared team task.
+        // Full team mode: employee sees tasks and filters, and can create/edit tasks (only creator/admin can delete).
         Livewire::test(ListTasks::class)
             ->assertCanSeeTableRecords([$task])
-            ->assertTableFilterHidden('assignee')
-            ->assertTableFilterHidden('team')
-            ->assertTableFilterHidden('trashed');
+            ->assertTableFilterVisible('assignee')
+            ->assertTableFilterVisible('team');
 
-        // Employee accepts the shared task and moves it to OnReview from ViewTask.
+        // Employee accepts the shared task and moves it to OnReview from ViewTask (edit is also visible).
         Livewire::test(ViewTask::class, ['record' => $task->getRouteKey()])
             ->assertActionVisible('accept')
-            ->assertActionHidden('edit')
+            ->assertActionVisible('edit')
             ->callAction('accept')
             ->assertActionVisible('changeStatus')
             ->callAction('changeStatus', data: ['status' => TaskStatus::OnReview->value]);

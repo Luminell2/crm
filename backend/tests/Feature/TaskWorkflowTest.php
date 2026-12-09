@@ -88,16 +88,18 @@ class TaskWorkflowTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors(['priority']);
     }
 
-    public function test_employee_cannot_create_or_edit_tasks(): void
+    public function test_employee_can_create_and_edit_tasks_but_only_creator_or_admin_can_delete(): void
     {
         ['manager' => $m, 'alice' => $alice] = $this->org();
         $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id]);
 
-        $this->actingAs($alice)->postJson('/api/tasks', [
-            'title' => 'x', 'priority' => 'low', 'due_at' => now()->addDay()->toIso8601String(), 'assignee_id' => $alice->id,
-        ])->assertForbidden();
-        $this->patchJson("/api/tasks/{$task->id}", ['title' => 'hacked'])->assertForbidden();
+        $createdId = $this->actingAs($alice)->postJson('/api/tasks', [
+            'title' => 'Задача от сотрудника', 'priority' => 'low', 'due_at' => now()->addDay()->toIso8601String(), 'assignee_id' => $alice->id,
+        ])->assertCreated()->json('data.id');
+
+        $this->patchJson("/api/tasks/{$task->id}", ['title' => 'Обновлено сотрудником'])->assertOk();
         $this->deleteJson("/api/tasks/{$task->id}")->assertForbidden();
+        $this->deleteJson("/api/tasks/{$createdId}")->assertOk();
     }
 
     public function test_shared_task_notifies_team_and_first_member_accepts_it(): void
@@ -123,8 +125,8 @@ class TaskWorkflowTest extends TestCase
         Notification::assertNotSentTo($alice, TaskAssigned::class);
         Notification::assertSentTo($m, TaskStatusChanged::class);
 
-        // Once taken it disappears from Bob's list and he can't grab it.
-        $this->actingAs($bob)->getJson('/api/tasks')->assertJsonCount(0, 'data');
+        // Once taken it is no longer shared and Bob cannot grab it.
+        $this->actingAs($bob)->getJson('/api/tasks?scope=shared')->assertJsonCount(0, 'data');
         $this->postJson("/api/tasks/{$task->id}/accept")->assertForbidden();
     }
 
@@ -150,7 +152,7 @@ class TaskWorkflowTest extends TestCase
         $this->assertNotNull($task->fresh()->completed_at);
 
         $this->patchJson("/api/tasks/{$task->id}/status", ['status' => 'cancelled'])
-            ->assertUnprocessable()->assertJsonValidationErrors('status');
+            ->assertOk()->assertJsonPath('data.status', 'cancelled');
 
         $this->patchJson("/api/tasks/{$task->id}/status", ['status' => 'in_progress'])->assertOk();
         $this->assertNull($task->fresh()->completed_at);
@@ -192,11 +194,12 @@ class TaskWorkflowTest extends TestCase
         Storage::disk('s3')->assertExists($file->path);
         $this->assertStringStartsWith("tasks/{$task->id}/result/", $file->path);
 
-        // Manager (creator) can download it, an unrelated colleague cannot upload.
+        // Manager (creator) and teammates can download/upload, only author/creator/admin can delete attachments.
         $this->actingAs($m)->get("/api/attachments/{$file->id}/download")->assertOk();
+        $this->actingAs($bob)->deleteJson("/api/attachments/{$file->id}")->assertForbidden();
         $this->actingAs($bob)->post("/api/tasks/{$task->id}/attachments", [
             'files' => [UploadedFile::fake()->create('x.txt', 1)],
-        ], ['Accept' => 'application/json'])->assertForbidden();
+        ], ['Accept' => 'application/json'])->assertCreated();
 
         $this->actingAs($alice)->deleteJson("/api/attachments/{$file->id}")->assertOk();
         Storage::disk('s3')->assertMissing($file->path);
@@ -220,18 +223,16 @@ class TaskWorkflowTest extends TestCase
         $this->assertNull($task->fresh()->overdue_notified_at);
     }
 
-    public function test_manager_who_only_executes_a_task_cannot_edit_or_cancel_it(): void
+    public function test_non_creator_can_edit_task_but_cannot_delete_it(): void
     {
         ['manager' => $m] = $this->org();
         $admin = User::factory()->admin()->create();
         $task = Task::factory()->create(['creator_id' => $admin->id, 'assignee_id' => $m->id]);
 
         $this->actingAs($m)->getJson("/api/tasks/{$task->id}")->assertOk()
-            ->assertJsonPath('data.permissions.update', false)
-            ->assertJsonPath('data.permissions.allowed_statuses', ['in_progress', 'on_review', 'done']);
-        $this->patchJson("/api/tasks/{$task->id}", ['due_at' => now()->addMonth()->toIso8601String()])->assertForbidden();
+            ->assertJsonPath('data.permissions.update', true);
+        $this->patchJson("/api/tasks/{$task->id}", ['due_at' => now()->addMonth()->toIso8601String()])->assertOk();
         $this->deleteJson("/api/tasks/{$task->id}")->assertForbidden();
-        $this->patchJson("/api/tasks/{$task->id}/status", ['status' => 'cancelled'])->assertUnprocessable();
         $this->patchJson("/api/tasks/{$task->id}/status", ['status' => 'done'])->assertOk();
     }
 
@@ -244,18 +245,18 @@ class TaskWorkflowTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('team_id');
     }
 
-    public function test_assignee_cannot_reopen_cancelled_task_or_add_to_its_brief(): void
+    public function test_active_employee_can_reopen_cancelled_task_and_attach_files(): void
     {
         ['manager' => $m, 'alice' => $alice] = $this->org();
         $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'status' => TaskStatus::Cancelled]);
 
         $this->actingAs($alice)->patchJson("/api/tasks/{$task->id}/status", ['status' => 'done'])
-            ->assertUnprocessable()->assertJsonValidationErrors('status');
+            ->assertOk()->assertJsonPath('data.status', 'done');
 
         $this->post("/api/tasks/{$task->id}/attachments", [
             'kind' => 'attachment',
             'files' => [UploadedFile::fake()->create('a.txt', 1)],
-        ], ['Accept' => 'application/json'])->assertCreated()->assertJsonPath('data.0.kind', 'result');
+        ], ['Accept' => 'application/json'])->assertCreated()->assertJsonPath('data.0.kind', 'attachment');
     }
 
     public function test_accepting_own_task_keeps_review_status(): void
