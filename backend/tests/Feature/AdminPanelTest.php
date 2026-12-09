@@ -262,18 +262,21 @@ class AdminPanelTest extends TestCase
         ['manager' => $m, 'alice' => $alice] = $this->org();
         $task = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'title' => 'Сверить счета']);
 
+        $inactive = User::factory()->inactive()->create();
         $forManager = (new TaskOverdueForManager($task))->toArray($m);
         $forEmployee = (new TaskAssigned($task))->toArray($alice);
+        $forInactive = (new TaskAssigned($task))->toArray($inactive);
 
         // API feed keys the Flutter app reads.
         $this->assertSame('task_overdue_manager', $forManager['type']);
         $this->assertSame($task->id, $forManager['task_id']);
         $this->assertNotEmpty($forManager['message']);
-        // Filament keys: staff get a link into the panel, employees do not.
+        // Filament keys: active users (staff and employees) get a link into the panel, inactive users do not.
         $this->assertSame('filament', $forManager['format']);
         $this->assertSame(e($forManager['message']), $forManager['body']);
         $this->assertStringEndsWith("/admin/tasks/{$task->id}", $forManager['actions'][0]['url']);
-        $this->assertSame([], $forEmployee['actions']);
+        $this->assertStringEndsWith("/admin/tasks/{$task->id}", $forEmployee['actions'][0]['url']);
+        $this->assertSame([], $forInactive['actions']);
 
         $m->notifications()->create([
             'id' => (string) Str::uuid(),

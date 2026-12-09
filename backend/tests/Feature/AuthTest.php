@@ -68,9 +68,20 @@ class AuthTest extends TestCase
         $this->getJson('/api/tasks')->assertUnauthorized();
     }
 
-    public function test_admin_panel_is_for_managers_only(): void
+    public function test_active_users_can_access_panel_and_inactive_users_cannot(): void
     {
-        $this->actingAs(User::factory()->create())->get('/admin')->assertForbidden();
-        $this->actingAs(User::factory()->manager()->create())->get('/admin')->assertOk();
+        $employee = User::factory()->create();
+        $inactive = User::factory()->create(['is_active' => false]);
+        $manager = User::factory()->manager()->create();
+
+        $this->actingAs($employee)->get('/admin')->assertOk();
+        $this->actingAs($employee)->get('/admin/tasks')->assertOk();
+        $this->actingAs($employee)->get('/admin/tasks-kanban')->assertOk();
+        $this->actingAs($employee)->get('/admin/teams')->assertForbidden();
+        $this->actingAs($employee)->get('/admin/users')->assertForbidden();
+        $this->actingAs($employee)->get('/admin/tasks/create')->assertForbidden();
+
+        $this->actingAs($inactive)->get('/admin')->assertForbidden();
+        $this->actingAs($manager)->get('/admin')->assertOk();
     }
 }
