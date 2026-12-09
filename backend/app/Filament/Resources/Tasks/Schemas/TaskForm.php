@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Tasks\Schemas;
 
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
@@ -11,6 +12,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -59,24 +61,34 @@ class TaskForm
                             ->relationship('team', 'name')
                             ->preload()
                             ->helperText('Без ответственного задача станет общей: её сможет взять любой участник команды.'),
+                        Select::make('status')
+                            ->label('Статус')
+                            ->options(TaskStatus::class)
+                            ->default(TaskStatus::New)
+                            ->live()
+                            ->required(),
                         DateTimePicker::make('due_at')
                             ->label('Дата и время выполнения')
                             ->seconds(false)
-                            ->required()
-                            ->after(fn (string $operation) => $operation === 'create' ? 'now' : null),
+                            ->required(fn (Get $get): bool => self::statusValue($get('status')) !== TaskStatus::Backlog->value)
+                            ->hidden(fn (Get $get): bool => self::statusValue($get('status')) === TaskStatus::Backlog->value)
+                            ->after(fn (string $operation, Get $get): ?string => $operation === 'create' && self::statusValue($get('status')) !== TaskStatus::Backlog->value ? 'now' : null),
+                        DatePicker::make('relevant_until')
+                            ->label('Дата актуальности')
+                            ->helperText('До какой даты задача актуальна в бэклоге (вместо дедлайна).')
+                            ->visible(fn (Get $get): bool => self::statusValue($get('status')) === TaskStatus::Backlog->value),
                         ToggleButtons::make('priority')
                             ->label('Приоритет')
                             ->options(TaskPriority::class)
                             ->default(TaskPriority::Medium)
                             ->inline()
                             ->required(),
-                        Select::make('status')
-                            ->label('Статус')
-                            ->options(TaskStatus::class)
-                            ->default(TaskStatus::New)
-                            ->required()
-                            ->hiddenOn('create'),
                     ]),
             ]);
+    }
+
+    private static function statusValue(mixed $status): ?string
+    {
+        return $status instanceof TaskStatus ? $status->value : (is_string($status) ? $status : null);
     }
 }

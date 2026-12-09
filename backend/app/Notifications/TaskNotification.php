@@ -130,11 +130,17 @@ abstract class TaskNotification extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
+        $deadlineLine = match (true) {
+            $this->task->due_at !== null => 'Срок: '.$this->task->due_at->timezone(config('app.timezone'))->format('d.m.Y H:i'),
+            $this->task->relevant_until !== null => 'Актуально до: '.$this->task->relevant_until->format('d.m.Y'),
+            default => 'Срок: без дедлайна (бэклог)',
+        };
+
         return (new MailMessage)
             ->subject($this->subject().': '.$this->task->title)
             ->greeting('Здравствуйте, '.$notifiable->name.'!')
             ->line($this->message())
-            ->line('Срок: '.$this->task->due_at->timezone(config('app.timezone'))->format('d.m.Y H:i'))
+            ->line($deadlineLine)
             ->line('Приоритет: '.$this->task->priority->getLabel())
             ->action('Открыть задачу', rtrim(config('crm.frontend_url'), '/').'/#/tasks/'.$this->task->id);
     }

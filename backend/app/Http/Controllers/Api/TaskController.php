@@ -45,7 +45,7 @@ class TaskController extends Controller
             ->when(($filters['scope'] ?? null) === 'created', fn ($q) => $q->where('creator_id', $user->id))
             ->when($filters['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($filters['priority'] ?? null, fn ($q, $p) => $q->where('priority', $p))
-            ->when($request->boolean('overdue'), fn ($q) => $q->open()->where('due_at', '<', now()))
+            ->when($request->boolean('overdue'), fn ($q) => $q->open()->whereNotNull('due_at')->where('due_at', '<', now()))
             ->when($filters['search'] ?? null, function ($q, $s) {
                 $pattern = '%'.addcslashes($s, '%_\\').'%';
                 if ($q->getConnection()->getDriverName() === 'sqlite') {

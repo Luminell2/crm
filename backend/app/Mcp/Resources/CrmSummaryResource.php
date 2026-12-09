@@ -55,7 +55,7 @@ class CrmSummaryResource extends Resource
             'counts' => [
                 'total_visible' => (clone $visible)->count(),
                 'open' => (clone $visible)->open()->count(),
-                'overdue' => (clone $visible)->open()->where('due_at', '<', now())->count(),
+                'overdue' => (clone $visible)->open()->whereNotNull('due_at')->where('due_at', '<', now())->count(),
                 'mine_open' => (clone $visible)->open()->where('assignee_id', $user->id)->count(),
                 'shared_open' => (clone $visible)->open()->shared()->count(),
                 'unread_notifications' => $user->unreadNotifications()->count(),

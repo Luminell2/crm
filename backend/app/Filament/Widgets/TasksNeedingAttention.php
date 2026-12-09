@@ -28,7 +28,7 @@ class TasksNeedingAttention extends TableWidget
                 ->with(['assignee', 'team'])
                 ->open()
                 ->where(fn (Builder $q) => $q
-                    ->where('due_at', '<', now()->addDay())
+                    ->where(fn (Builder $due) => $due->whereNotNull('due_at')->where('due_at', '<', now()->addDay()))
                     ->orWhere('status', TaskStatus::OnReview))
                 ->orderBy('due_at')
                 // A short to-do list, not a browser: the full list is one click away.

@@ -86,7 +86,7 @@ class TaskResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $overdue = static::getEloquentQuery()->open()->where('due_at', '<', now())->count();
+        $overdue = static::getEloquentQuery()->open()->whereNotNull('due_at')->where('due_at', '<', now())->count();
 
         return $overdue ? (string) $overdue : null;
     }

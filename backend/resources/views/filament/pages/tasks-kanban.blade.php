@@ -134,7 +134,7 @@
         }
         .kb-board {
             display: grid;
-            grid-template-columns: repeat(5, minmax(230px, 1fr));
+            grid-template-columns: repeat(6, minmax(220px, 1fr));
             gap: 0.875rem;
             overflow-x: auto;
             padding-bottom: 0.5rem;
@@ -168,6 +168,7 @@
             height: 3px;
             width: 100%;
         }
+        .kb-col-bar--primary { background: #0d7480; }
         .kb-col-bar--gray { background: #94a3b8; }
         .kb-col-bar--info { background: #0284c7; }
         .kb-col-bar--warning { background: #d97706; }
@@ -494,6 +495,8 @@
                                     </span>
                                     @if ($task->isOverdue())
                                         <span class="kb-pill kb-pill--danger">Просрочена</span>
+                                    @elseif ($task->isRelevanceExpired())
+                                        <span class="kb-pill kb-pill--warning">Проверить актуальность</span>
                                     @endif
                                 </div>
 
@@ -516,7 +519,17 @@
 
                                 <div class="kb-card-foot">
                                     <span class="{{ $task->isOverdue() ? 'kb-due-overdue' : '' }}">
-                                        {{ $task->due_at->timezone(config('app.timezone'))->format('d.m.Y H:i') }}
+                                        @if ($task->isBacklog())
+                                            @if ($task->relevant_until)
+                                                Актуально до {{ $task->relevant_until->format('d.m.Y') }}
+                                            @else
+                                                Без срока
+                                            @endif
+                                        @elseif ($task->due_at)
+                                            {{ $task->due_at->timezone(config('app.timezone'))->format('d.m.Y H:i') }}
+                                        @else
+                                            Без дедлайна
+                                        @endif
                                     </span>
                                     <span class="kb-counts">
                                         @if ($task->comments_count > 0)

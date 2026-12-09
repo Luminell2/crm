@@ -41,7 +41,7 @@
         class="crm-dnd-hint"
         x-data="{
             draggingTaskId: null,
-            droppableTabs: ['open', 'overdue', 'review', 'shared', 'done'],
+            droppableTabs: ['backlog', 'open', 'overdue', 'review', 'shared', 'done'],
             init() {
                 this.markRows();
                 this._observer = new MutationObserver(() => this.markRows());
@@ -132,6 +132,6 @@
             }
         }"
     >
-        Подсказка: перетащите любую строку таблицы мышью прямо на вкладку сверху («Открытые», «Просроченные», «На проверке», «Общие, не взяты», «Выполненные»), чтобы перенести задачу.
+        Подсказка: перетащите любую строку таблицы мышью прямо на вкладку сверху («Бэклог», «Открытые», «Просроченные», «На проверке», «Общие, не взяты», «Выполненные»), чтобы перенести задачу.
     </div>
 </div>

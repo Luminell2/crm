@@ -146,7 +146,7 @@ class TasksKanban extends Page
             $workflow->changeStatus($task, $user, TaskStatus::InProgress);
         }
 
-        if (! $task->due_at->isPast()) {
+        if ($task->due_at === null || ! $task->due_at->isPast()) {
             $task->update(['due_at' => now()->subMinute()]);
         }
 
@@ -266,6 +266,7 @@ class TasksKanban extends Page
         return Task::query()
             ->visibleTo($user)
             ->open()
+            ->whereNotNull('due_at')
             ->where('due_at', '<', now())
             ->count();
     }
@@ -305,7 +306,7 @@ class TasksKanban extends Page
 
         return Task::query()
             ->visibleTo($user)
-            ->when($this->scope === 'overdue', fn (Builder $q) => $q->open()->where('due_at', '<', now()))
+            ->when($this->scope === 'overdue', fn (Builder $q) => $q->open()->whereNotNull('due_at')->where('due_at', '<', now()))
             ->when($this->scope === 'shared', fn (Builder $q) => $q->open()->shared())
             ->when($this->scope === 'mine', fn (Builder $q) => $q->where('assignee_id', $user->id))
             ->when(

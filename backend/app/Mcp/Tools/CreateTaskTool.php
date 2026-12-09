@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools;
 
 use App\Enums\TaskPriority;
+use App\Enums\TaskStatus;
 use App\Mcp\Concerns\InteractsWithCrmUser;
 use App\Models\Task;
 use Carbon\Exceptions\InvalidFormatException;
@@ -20,7 +21,7 @@ use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
 
 #[Name('create-task')]
-#[Description('Create a new CRM task (managers and admins only). Requires either assignee_id (personal task) or team_id (shared team task) and a future due_at timestamp.')]
+#[Description('Create a new CRM task. Requires either assignee_id (personal task) or team_id (shared team task). Use status="backlog" for tasks without a deadline (optionally with relevant_until date).')]
 class CreateTaskTool extends Tool
 {
     use InteractsWithCrmUser;
@@ -47,6 +48,8 @@ class CreateTaskTool extends Tool
             }
         }
 
+        $isBacklog = ($input['status'] ?? null) === TaskStatus::Backlog->value;
+
         try {
             $data = Validator::validate($input, [
                 'title' => ['required', 'string', 'max:255'],
@@ -54,7 +57,11 @@ class CreateTaskTool extends Tool
                 'assignee_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('is_active', true)],
                 'team_id' => ['nullable', 'integer', 'exists:teams,id', Rule::requiredIf(empty($input['assignee_id']))],
                 'priority' => ['required', Rule::enum(TaskPriority::class)],
-                'due_at' => ['required', 'date', 'after:now'],
+                'status' => ['sometimes', Rule::enum(TaskStatus::class)],
+                'due_at' => $isBacklog
+                    ? ['nullable', 'date']
+                    : ['required', 'date', 'after:now'],
+                'relevant_until' => ['nullable', 'date'],
             ], [
                 'team_id.required' => 'Укажите ответственного сотрудника или команду для общей задачи.',
                 'due_at.after' => 'Срок выполнения должен быть в будущем.',
@@ -96,9 +103,13 @@ class CreateTaskTool extends Tool
                 ->enum(array_map(fn (TaskPriority $p) => $p->value, TaskPriority::cases()))
                 ->required()
                 ->description('Task priority: low, medium, high, urgent.'),
+            'status' => $schema->string()
+                ->enum(array_map(fn (TaskStatus $s) => $s->value, TaskStatus::cases()))
+                ->description('Initial status: backlog, new (default), in_progress, on_review, done, cancelled.'),
             'due_at' => $schema->string()
-                ->required()
-                ->description('Due date/time in ISO-8601 format (must be in the future), e.g. 2026-12-10T18:00:00+05:00.'),
+                ->description('Due date/time in ISO-8601 format (required and must be in the future unless status is "backlog").'),
+            'relevant_until' => $schema->string()
+                ->description('Relevance date (YYYY-MM-DD) for backlog tasks instead of a deadline (optional).'),
         ];
     }
 }

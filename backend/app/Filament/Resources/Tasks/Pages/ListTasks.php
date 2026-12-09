@@ -55,6 +55,7 @@ class ListTasks extends ListRecords
 
         try {
             match ($targetTab) {
+                'backlog' => $this->moveToBacklog($task, $user, $workflow),
                 'open' => $this->moveToOpen($task, $user, $workflow),
                 'overdue' => $this->moveToOverdue($task, $user, $workflow),
                 'review' => $this->moveToStatus($task, $user, $workflow, TaskStatus::OnReview, 'На проверке'),
@@ -75,12 +76,17 @@ class ListTasks extends ListRecords
     public function getTabs(): array
     {
         $count = fn (callable $scope) => $scope(TaskResource::getEloquentQuery())->count();
-        $overdue = fn (Builder $query) => $query->open()->where('due_at', '<', now());
+        $backlog = fn (Builder $query) => $query->backlog();
+        $overdue = fn (Builder $query) => $query->open()->whereNotNull('due_at')->where('due_at', '<', now());
         $review = fn (Builder $query) => $query->where('status', TaskStatus::OnReview);
         $shared = fn (Builder $query) => $query->open()->shared();
 
         return [
             'all' => Tab::make('Все'),
+            'backlog' => Tab::make('Бэклог')
+                ->modifyQueryUsing($backlog)
+                ->badge($count($backlog) ?: null)
+                ->badgeColor('primary'),
             'open' => Tab::make('Открытые')->modifyQueryUsing(fn (Builder $query) => $query->open()),
             'overdue' => Tab::make('Просроченные')
                 ->modifyQueryUsing($overdue)
@@ -96,6 +102,29 @@ class ListTasks extends ListRecords
             'done' => Tab::make('Выполненные')
                 ->modifyQueryUsing(fn (Builder $query) => $query->where('status', TaskStatus::Done)),
         ];
+    }
+
+    private function moveToBacklog(Task $task, User $user, TaskWorkflow $workflow): void
+    {
+        if (! $user->can('changeStatus', $task)) {
+            Notification::make()->title('Недостаточно прав для переноса в бэклог')->danger()->send();
+
+            return;
+        }
+
+        if ($task->status !== TaskStatus::Backlog) {
+            $workflow->changeStatus($task, $user, TaskStatus::Backlog);
+        }
+
+        if ($task->due_at !== null && $user->can('update', $task)) {
+            $task->update(['due_at' => null]);
+        }
+
+        Notification::make()
+            ->title('Задача перенесена в «Бэклог»')
+            ->body("«{$task->title}» (без дедлайна)")
+            ->success()
+            ->send();
     }
 
     private function moveToOpen(Task $task, User $user, TaskWorkflow $workflow): void
@@ -145,7 +174,7 @@ class ListTasks extends ListRecords
             $workflow->changeStatus($task, $user, TaskStatus::InProgress);
         }
 
-        if (! $task->due_at->isPast()) {
+        if ($task->due_at === null || ! $task->due_at->isPast()) {
             $task->update(['due_at' => now()->subMinute()]);
         }
 

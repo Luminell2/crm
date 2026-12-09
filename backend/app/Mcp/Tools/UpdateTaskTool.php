@@ -55,7 +55,8 @@ class UpdateTaskTool extends Tool
                 'team_id' => ['sometimes', 'nullable', 'integer', 'exists:teams,id'],
                 'priority' => ['sometimes', Rule::enum(TaskPriority::class)],
                 'status' => ['sometimes', Rule::enum(TaskStatus::class)],
-                'due_at' => ['sometimes', 'date'],
+                'due_at' => ['sometimes', 'nullable', 'date'],
+                'relevant_until' => ['sometimes', 'nullable', 'date'],
             ]);
         } catch (ValidationException $e) {
             return Response::error($e->getMessage());
@@ -114,7 +115,9 @@ class UpdateTaskTool extends Tool
                 ->enum(array_map(fn (TaskStatus $s) => $s->value, TaskStatus::cases()))
                 ->description('New status: new, in_progress, on_review, done, cancelled.'),
             'due_at' => $schema->string()
-                ->description('New due date/time in ISO-8601 format.'),
+                ->description('New due date/time in ISO-8601 format (nullable for backlog tasks).'),
+            'relevant_until' => $schema->string()
+                ->description('Relevance date (YYYY-MM-DD) for backlog tasks.'),
         ];
     }
 }

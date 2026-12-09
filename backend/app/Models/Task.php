@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 
-#[Fillable(['title', 'description', 'creator_id', 'assignee_id', 'team_id', 'priority', 'status', 'due_at'])]
+#[Fillable(['title', 'description', 'creator_id', 'assignee_id', 'team_id', 'priority', 'status', 'due_at', 'relevant_until'])]
 #[ObservedBy(TaskObserver::class)]
 class Task extends Model
 {
@@ -35,6 +35,7 @@ class Task extends Model
             'priority' => TaskPriority::class,
             'status' => TaskStatus::class,
             'due_at' => 'datetime',
+            'relevant_until' => 'date',
             'accepted_at' => 'datetime',
             'completed_at' => 'datetime',
             'reminded_day_before_at' => 'datetime',
@@ -73,9 +74,24 @@ class Task extends Model
         return $this->assignee_id === null && $this->team_id !== null;
     }
 
+    public function isBacklog(): bool
+    {
+        return $this->status === TaskStatus::Backlog;
+    }
+
     public function isOverdue(): bool
     {
-        return ! $this->status->isClosed() && $this->due_at->isPast();
+        return ! $this->status->isClosed()
+            && ! $this->isBacklog()
+            && $this->due_at !== null
+            && $this->due_at->isPast();
+    }
+
+    public function isRelevanceExpired(): bool
+    {
+        return $this->isBacklog()
+            && $this->relevant_until !== null
+            && $this->relevant_until->endOfDay()->isPast();
     }
 
     /**
@@ -93,6 +109,11 @@ class Task extends Model
     public function scopeShared(Builder $query): Builder
     {
         return $query->whereNull('assignee_id')->whereNotNull('team_id');
+    }
+
+    public function scopeBacklog(Builder $query): Builder
+    {
+        return $query->where('status', TaskStatus::Backlog);
     }
 
     public function scopeOpen(Builder $query): Builder

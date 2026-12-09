@@ -26,6 +26,7 @@ class StoreTaskRequest extends FormRequest
     {
         $creating = ! $this->route('task');
         $required = $creating ? 'required' : 'sometimes';
+        $isBacklog = $this->input('status') === TaskStatus::Backlog->value;
 
         return [
             'title' => [$required, 'string', 'max:255'],
@@ -34,7 +35,10 @@ class StoreTaskRequest extends FormRequest
             'team_id' => ['nullable', 'integer', 'exists:teams,id', Rule::requiredIf($creating && ! $this->filled('assignee_id'))],
             'priority' => [$required, Rule::enum(TaskPriority::class)],
             'status' => ['sometimes', Rule::enum(TaskStatus::class)],
-            'due_at' => [$required, 'date', $creating ? 'after:now' : 'date'],
+            'due_at' => $isBacklog
+                ? ['nullable', 'date']
+                : [$required, 'nullable', 'date', ...($creating ? ['after:now'] : [])],
+            'relevant_until' => ['nullable', 'date'],
             'attachments' => ['sometimes', 'array', 'max:20'],
             'attachments.*' => ['file', 'max:'.config('crm.max_upload_kb')],
         ];

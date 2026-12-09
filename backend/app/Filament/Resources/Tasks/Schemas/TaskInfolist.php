@@ -31,8 +31,16 @@ class TaskInfolist
                         TextEntry::make('due_at')
                             ->label('Срок')
                             ->dateTime('d.m.Y H:i')
+                            ->placeholder('Без дедлайна')
                             ->color(fn (Task $record) => $record->isOverdue() ? 'danger' : null)
                             ->helperText(fn (Task $record) => $record->isOverdue() ? 'Просрочена' : null),
+                        TextEntry::make('relevant_until')
+                            ->label('Дата актуальности')
+                            ->date('d.m.Y')
+                            ->placeholder('—')
+                            ->visible(fn (Task $record): bool => $record->isBacklog() || $record->relevant_until !== null)
+                            ->color(fn (Task $record) => $record->isRelevanceExpired() ? 'warning' : null)
+                            ->helperText(fn (Task $record) => $record->isRelevanceExpired() ? 'Проверить актуальность' : null),
                         TextEntry::make('accepted_at')->label('Принята в работу')->dateTime('d.m.Y H:i')->placeholder('—'),
                         TextEntry::make('completed_at')->label('Выполнена')->dateTime('d.m.Y H:i')->placeholder('—'),
                     ]),

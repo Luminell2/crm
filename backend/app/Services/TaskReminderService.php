@@ -71,7 +71,7 @@ class TaskReminderService
 
     private function base(): Builder
     {
-        return Task::query()->open()->with(['assignee.manager', 'team.lead', 'creator', 'team']);
+        return Task::query()->open()->whereNotNull('due_at')->with(['assignee.manager', 'team.lead', 'creator', 'team']);
     }
 
     private function each(Builder $query, string $marker, CarbonImmutable $now, callable $send): int

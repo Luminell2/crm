@@ -33,7 +33,7 @@ class TaskWorkflow
 
             $locked->assignee_id = $user->id;
             // Accepting again must not pull a task back from review.
-            if ($locked->status === TaskStatus::New) {
+            if ($locked->status === TaskStatus::New || $locked->status === TaskStatus::Backlog) {
                 $locked->status = TaskStatus::InProgress;
             }
             $locked->accepted_at ??= now();

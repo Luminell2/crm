@@ -27,7 +27,7 @@ class TaskStatsOverview extends StatsOverviewWidget
                 ->icon(Heroicon::OutlinedClipboardDocumentList)
                 ->description('Активные сейчас')
                 ->url($tab('open')),
-            Stat::make('Просрочены', $visible()->open()->where('due_at', '<', now())->count())
+            Stat::make('Просрочены', $visible()->open()->whereNotNull('due_at')->where('due_at', '<', now())->count())
                 ->icon(Heroicon::OutlinedExclamationTriangle)
                 ->color('danger')
                 ->description('Не выполнены в срок')

@@ -51,12 +51,36 @@ class TasksTable
                     ->badge()
                     ->sortable(),
                 TextColumn::make('due_at')
-                    ->label('Срок')
-                    ->dateTime('d.m.Y H:i')
+                    ->label('Срок / актуальность')
+                    ->formatStateUsing(function (Task $record): string {
+                        if ($record->isBacklog()) {
+                            return $record->relevant_until
+                                ? 'Актуально до '.$record->relevant_until->format('d.m.Y')
+                                : 'Без срока';
+                        }
+
+                        return $record->due_at
+                            ? $record->due_at->timezone(config('app.timezone'))->format('d.m.Y H:i')
+                            : 'Без дедлайна';
+                    })
+                    ->placeholder('Без дедлайна')
                     ->sortable()
-                    ->color(fn (Task $record) => $record->isOverdue() ? 'danger' : null)
-                    ->icon(fn (Task $record) => $record->isOverdue() ? 'heroicon-m-exclamation-triangle' : null)
-                    ->iconColor(fn (Task $record) => $record->isOverdue() ? 'danger' : null),
+                    ->color(fn (Task $record) => match (true) {
+                        $record->isOverdue() => 'danger',
+                        $record->isRelevanceExpired() => 'warning',
+                        default => null,
+                    })
+                    ->icon(fn (Task $record) => match (true) {
+                        $record->isOverdue() => 'heroicon-m-exclamation-triangle',
+                        $record->isRelevanceExpired() => 'heroicon-m-clock',
+                        default => null,
+                    })
+                    ->iconColor(fn (Task $record) => match (true) {
+                        $record->isOverdue() => 'danger',
+                        $record->isRelevanceExpired() => 'warning',
+                        default => null,
+                    })
+                    ->description(fn (Task $record): ?string => $record->isRelevanceExpired() ? 'Проверить актуальность' : null),
                 TextColumn::make('creator.name')
                     ->label('Постановщик')
                     ->toggleable(isToggledHiddenByDefault: true),
@@ -82,7 +106,7 @@ class TasksTable
                 Filter::make('overdue')
                     ->label('Только просроченные')
                     ->toggle()
-                    ->query(fn (Builder $query) => $query->open()->where('due_at', '<', now())),
+                    ->query(fn (Builder $query) => $query->open()->whereNotNull('due_at')->where('due_at', '<', now())),
                 TrashedFilter::make()
                     ->visible(fn (): bool => (bool) auth()->user()?->canManageTasks()),
             ])
