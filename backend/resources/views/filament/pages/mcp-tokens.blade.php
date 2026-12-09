@@ -137,11 +137,10 @@
                     this.copied = key;
                     setTimeout(() => { if (this.copied === key) this.copied = ''; }, 2000);
                 };
-                if (navigator.clipboard && window.isSecureContext) {
-                    navigator.clipboard.writeText(text).then(done);
-                } else {
+                const fallback = () => {
                     const ta = document.createElement('textarea');
                     ta.value = text;
+                    ta.setAttribute('readonly', '');
                     ta.style.position = 'fixed';
                     ta.style.opacity = '0';
                     document.body.appendChild(ta);
@@ -149,6 +148,11 @@
                     document.execCommand('copy');
                     document.body.removeChild(ta);
                     done();
+                };
+                if (navigator.clipboard && window.isSecureContext) {
+                    navigator.clipboard.writeText(text).then(done).catch(fallback);
+                } else {
+                    fallback();
                 }
             }
         }"
@@ -169,11 +173,11 @@
 
             <div class="mcp-field-label">URL эндпоинта</div>
             <div class="mcp-copy-row">
-                <code class="mcp-code-box">{{ $this->getMcpUrl() }}</code>
+                <code x-ref="mcpUrl" class="mcp-code-box">{{ $this->getMcpUrl() }}</code>
                 <x-filament::button
                     size="sm"
                     color="gray"
-                    x-on:click="copy(@js($this->getMcpUrl()), 'url')"
+                    x-on:click="copy($refs.mcpUrl.textContent.trim(), 'url')"
                 >
                     <span x-show="copied !== 'url'">Копировать URL</span>
                     <span x-show="copied === 'url'" x-cloak>Скопировано ✓</span>
@@ -199,11 +203,11 @@
                     <div>
                         <div class="mcp-field-label">Bearer-токен</div>
                         <div class="mcp-copy-row">
-                            <code class="mcp-code-box">{{ $this->plainTextToken }}</code>
+                            <code x-ref="mcpToken" class="mcp-code-box">{{ $this->plainTextToken }}</code>
                             <x-filament::button
                                 size="sm"
                                 color="primary"
-                                x-on:click="copy(@js($this->plainTextToken), 'token')"
+                                x-on:click="copy($refs.mcpToken.textContent.trim(), 'token')"
                             >
                                 <span x-show="copied !== 'token'">Копировать токен</span>
                                 <span x-show="copied === 'token'" x-cloak>Скопировано ✓</span>
@@ -217,13 +221,13 @@
                             <x-filament::button
                                 size="xs"
                                 color="gray"
-                                x-on:click="copy(@js($this->getSnippetJson()), 'json')"
+                                x-on:click="copy($refs.mcpJson.textContent, 'json')"
                             >
                                 <span x-show="copied !== 'json'">Копировать JSON</span>
                                 <span x-show="copied === 'json'" x-cloak>Скопировано ✓</span>
                             </x-filament::button>
                         </div>
-                        <pre class="mcp-json-pre">{{ $this->getSnippetJson() }}</pre>
+                        <pre x-ref="mcpJson" class="mcp-json-pre">{{ $this->getSnippetJson() }}</pre>
                     </div>
                 </div>
             @endif
