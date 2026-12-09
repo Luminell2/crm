@@ -335,4 +335,62 @@ class AdminPanelTest extends TestCase
         $this->assertSame(0, Task::count());
         $this->assertSame(['tasks/uploads/valid.png'], Storage::disk('s3')->allFiles());
     }
+
+    public function test_employee_end_to_end_panel_workflow_and_comment_delete_authorization(): void
+    {
+        ['manager' => $m, 'alice' => $alice, 'team' => $team] = $this->org();
+        $task = Task::factory()->create([
+            'creator_id' => $m->id,
+            'assignee_id' => null,
+            'team_id' => $team->id,
+            'status' => TaskStatus::New,
+            'title' => 'Общая задача для сотрудника',
+        ]);
+        $managerComment = $task->comments()->create([
+            'user_id' => $m->id,
+            'body' => 'Комментарий руководителя',
+        ]);
+
+        $this->actingAs($alice);
+
+        // Task list hides manager-only filters and shows the shared team task.
+        Livewire::test(ListTasks::class)
+            ->assertCanSeeTableRecords([$task])
+            ->assertTableFilterHidden('assignee')
+            ->assertTableFilterHidden('team')
+            ->assertTableFilterHidden('trashed');
+
+        // Employee accepts the shared task and moves it to OnReview from ViewTask.
+        Livewire::test(ViewTask::class, ['record' => $task->getRouteKey()])
+            ->assertActionVisible('accept')
+            ->assertActionHidden('edit')
+            ->callAction('accept')
+            ->assertActionVisible('changeStatus')
+            ->callAction('changeStatus', data: ['status' => TaskStatus::OnReview->value]);
+
+        $task->refresh();
+        $this->assertSame($alice->id, $task->assignee_id);
+        $this->assertSame(TaskStatus::OnReview, $task->status);
+
+        // Employee can comment and delete own comment, but cannot delete manager's comment.
+        $comments = Livewire::test(CommentsRelationManager::class, [
+            'ownerRecord' => $task,
+            'pageClass' => ViewTask::class,
+        ]);
+
+        $comments->callAction(TestAction::make('create')->table(), ['body' => 'Готово, проверьте']);
+        $aliceComment = $task->comments()->where('user_id', $alice->id)->first();
+        $this->assertNotNull($aliceComment);
+
+        $comments->assertActionHidden(TestAction::make('delete')->table($managerComment))
+            ->assertActionVisible(TestAction::make('delete')->table($aliceComment));
+
+        // Server-side authorization prevents deleting another user's comment even on direct Livewire call.
+        $comments->call('mountAction', 'delete', [], ['table' => true, 'recordKey' => (string) $managerComment->getKey()]);
+        $this->assertDatabaseHas('task_comments', ['id' => $managerComment->id]);
+
+        // Deleting own comment succeeds.
+        $comments->callAction(TestAction::make('delete')->table($aliceComment));
+        $this->assertDatabaseMissing('task_comments', ['id' => $aliceComment->id]);
+    }
 }

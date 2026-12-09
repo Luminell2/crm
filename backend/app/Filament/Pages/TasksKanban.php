@@ -46,7 +46,8 @@ class TasksKanban extends Page
             Action::make('createTask')
                 ->label('Создать')
                 ->icon(Heroicon::OutlinedPlus)
-                ->url(TaskResource::getUrl('create')),
+                ->url(TaskResource::getUrl('create'))
+                ->visible(fn (): bool => auth()->user()?->can('create', Task::class) ?? false),
         ];
     }
 
@@ -287,7 +288,7 @@ class TasksKanban extends Page
         /** @var User $user */
         $user = auth()->user();
 
-        return $user->can('changeStatus', $task);
+        return $user->can('changeStatus', $task) || $user->can('accept', $task);
     }
 
     public function taskUrl(Task $task): string

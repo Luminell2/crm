@@ -55,7 +55,8 @@ class CommentsRelationManager extends RelationManager
                     ->using(fn (array $data) => app(TaskWorkflow::class)->comment($this->getOwnerRecord(), auth()->user(), $data['body'])),
             ])
             ->recordActions([
-                DeleteAction::make()->visible(fn ($record) => $record->user_id === auth()->id() || auth()->user()->isAdmin()),
+                DeleteAction::make()
+                    ->authorize(fn ($record): bool => $record->user_id === auth()->id() || (bool) auth()->user()?->isAdmin()),
             ]);
     }
 }

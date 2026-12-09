@@ -69,13 +69,22 @@ class TasksTable
             ->filters([
                 SelectFilter::make('status')->label('Статус')->options(TaskStatus::class)->multiple(),
                 SelectFilter::make('priority')->label('Приоритет')->options(TaskPriority::class)->multiple(),
-                SelectFilter::make('assignee')->label('Ответственный')->relationship('assignee', 'name')->searchable()->preload(),
-                SelectFilter::make('team')->label('Команда')->relationship('team', 'name'),
+                SelectFilter::make('assignee')
+                    ->label('Ответственный')
+                    ->relationship('assignee', 'name')
+                    ->searchable()
+                    ->preload()
+                    ->visible(fn (): bool => (bool) auth()->user()?->canManageTasks()),
+                SelectFilter::make('team')
+                    ->label('Команда')
+                    ->relationship('team', 'name')
+                    ->visible(fn (): bool => (bool) auth()->user()?->canManageTasks()),
                 Filter::make('overdue')
                     ->label('Только просроченные')
                     ->toggle()
                     ->query(fn (Builder $query) => $query->open()->where('due_at', '<', now())),
-                TrashedFilter::make(),
+                TrashedFilter::make()
+                    ->visible(fn (): bool => (bool) auth()->user()?->canManageTasks()),
             ])
             // The row opens the task; view and edit live in a menu instead of two links per row.
             ->recordUrl(fn (Task $record) => TaskResource::getUrl('view', ['record' => $record]))

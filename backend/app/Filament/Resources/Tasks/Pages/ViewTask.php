@@ -50,6 +50,7 @@ class ViewTask extends ViewRecord
                         return;
                     }
 
+                    $this->record->refresh();
                     $this->refreshFormData(['status', 'assignee_id', 'accepted_at']);
 
                     Notification::make()->title('Задача принята в работу')->success()->send();
@@ -104,6 +105,7 @@ class ViewTask extends ViewRecord
                         return;
                     }
 
+                    $this->record->refresh();
                     $this->refreshFormData(['status', 'completed_at']);
 
                     Notification::make()->title("Статус изменён на «{$status->getLabel()}»")->success()->send();

@@ -201,4 +201,40 @@ class TasksKanbanTest extends TestCase
         $kanban->call('moveTaskToBucket', $task->id, 'mine');
         $this->assertSame($admin->id, $task->fresh()->assignee_id);
     }
+
+    public function test_employee_kanban_hides_create_button_and_allows_dragging_shared_task_to_mine(): void
+    {
+        $manager = User::factory()->manager()->create();
+        $employee = User::factory()->create();
+        $team = Team::factory()->create(['lead_id' => $manager->id]);
+        $team->members()->attach($employee);
+
+        $sharedTask = Task::factory()->create([
+            'title' => 'Общая задача команды',
+            'creator_id' => $manager->id,
+            'assignee_id' => null,
+            'team_id' => $team->id,
+            'status' => TaskStatus::New,
+            'due_at' => now()->addDays(2),
+        ]);
+
+        $kanban = Livewire::actingAs($employee)
+            ->test(TasksKanban::class)
+            ->assertActionHidden('createTask');
+
+        $this->assertTrue($kanban->instance()->canMove($sharedTask));
+
+        // Dragging shared task onto "Мои" accepts it into InProgress.
+        $kanban->call('moveTaskToBucket', $sharedTask->id, 'mine');
+        $sharedTask->refresh();
+        $this->assertSame($employee->id, $sharedTask->assignee_id);
+        $this->assertSame(TaskStatus::InProgress, $sharedTask->status);
+
+        // Employee can move their task to OnReview, but cannot cancel it (manager-only).
+        $kanban->call('moveTask', $sharedTask->id, TaskStatus::OnReview->value);
+        $this->assertSame(TaskStatus::OnReview, $sharedTask->fresh()->status);
+
+        $kanban->call('moveTask', $sharedTask->id, TaskStatus::Cancelled->value);
+        $this->assertSame(TaskStatus::OnReview, $sharedTask->fresh()->status);
+    }
 }

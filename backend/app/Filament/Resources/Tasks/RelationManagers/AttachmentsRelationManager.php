@@ -82,7 +82,7 @@ class AttachmentsRelationManager extends RelationManager
             ->headerActions([
                 CreateAction::make()
                     ->label('Прикрепить файл')
-                    ->visible(fn (): bool => auth()->user()?->can('attach', $this->getOwnerRecord()) ?? false)
+                    ->authorize(fn (): bool => auth()->user()?->can('attach', $this->getOwnerRecord()) ?? false)
                     ->using(function (array $data) {
                         $kind = AttachmentKind::from($data['kind'] instanceof AttachmentKind ? $data['kind']->value : $data['kind']);
                         if (! (auth()->user()?->can('update', $this->getOwnerRecord()) ?? false)) {
@@ -105,7 +105,7 @@ class AttachmentsRelationManager extends RelationManager
                     ->url(fn (TaskAttachment $record) => route('attachments.download', $record))
                     ->openUrlInNewTab(),
                 DeleteAction::make()
-                    ->visible(fn (TaskAttachment $record): bool => auth()->user()?->can('deleteAttachment', [$this->getOwnerRecord(), $record]) ?? false),
+                    ->authorize(fn (TaskAttachment $record): bool => auth()->user()?->can('deleteAttachment', [$this->getOwnerRecord(), $record]) ?? false),
             ]);
     }
 }
