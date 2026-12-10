@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Enums\UserRole;
+use App\Filament\Pages\McpTokens;
 use App\Mcp\Prompts\DailyBriefingPrompt;
 use App\Mcp\Resources\CrmSummaryResource;
 use App\Mcp\Servers\CrmServer;
@@ -29,6 +30,7 @@ use App\Notifications\TaskCommented;
 use App\Notifications\TaskStatusChanged;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class McpServerTest extends TestCase
@@ -451,5 +453,21 @@ class McpServerTest extends TestCase
             ->assertSee('MCP-токены для ИИ-агентов')
             ->assertSee('Claude Desktop')
             ->assertSee('/mcp/crm');
+
+        // Creating a token generates both JSON and Codex TOML + 1-line install snippets
+        $component = Livewire::actingAs($manager)
+            ->test(McpTokens::class)
+            ->callAction('createToken', data: [
+                'name' => 'Codex App',
+                'password' => 'password',
+            ])
+            ->assertHasNoActionErrors();
+
+        $instance = $component->instance();
+        $this->assertNotNull($instance->plainTextToken);
+        $this->assertStringContainsString('[mcp_servers.crm]', (string) $instance->getCodexToml());
+        $this->assertStringContainsString('http_headers = { Authorization = "Bearer '.$instance->plainTextToken.'" }', (string) $instance->getCodexToml());
+        $this->assertStringContainsString('python3 -c', (string) $instance->getCodexMacCommand());
+        $this->assertStringContainsString('powershell -NoProfile', (string) $instance->getCodexWindowsCommand());
     }
 }

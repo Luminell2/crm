@@ -126,12 +126,59 @@
             color: #e2e8f0;
             overflow-x: auto;
         }
+        .mcp-tabs {
+            display: inline-flex;
+            flex-wrap: wrap;
+            gap: 0.375rem;
+            padding: 0.25rem;
+            border-radius: 0.625rem;
+            background: rgba(15, 23, 42, 0.06);
+            width: fit-content;
+        }
+        .dark .mcp-tabs {
+            background: rgba(255, 255, 255, 0.06);
+        }
+        .mcp-tab-btn {
+            padding: 0.375rem 0.75rem;
+            border-radius: 0.5rem;
+            font-size: 0.8125rem;
+            font-weight: 600;
+            color: #475569;
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            transition: background 120ms ease, color 120ms ease;
+        }
+        .mcp-tab-btn.is-active {
+            background: #ffffff;
+            color: #0d7480;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+        }
+        .dark .mcp-tab-btn {
+            color: #94a3b8;
+        }
+        .dark .mcp-tab-btn.is-active {
+            background: #1e293b;
+            color: #5eead4;
+        }
+        .mcp-cmd-pre {
+            margin: 0;
+            padding: 0.75rem 1rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.75rem;
+            line-height: 1.5;
+            color: #e2e8f0;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
     </style>
 
     <div
         class="mcp-stack"
         x-data="{
             copied: '',
+            clientTab: 'codex',
+            codexOs: 'mac',
             copy(text, key) {
                 const done = () => {
                     this.copied = key;
@@ -215,9 +262,81 @@
                         </div>
                     </div>
 
-                    <div class="mcp-json-card">
+                    <div class="mcp-tabs">
+                        <button
+                            type="button"
+                            class="mcp-tab-btn"
+                            :class="{ 'is-active': clientTab === 'codex' }"
+                            x-on:click="clientTab = 'codex'"
+                        >
+                            Codex (App / CLI)
+                        </button>
+                        <button
+                            type="button"
+                            class="mcp-tab-btn"
+                            :class="{ 'is-active': clientTab === 'json' }"
+                            x-on:click="clientTab = 'json'"
+                        >
+                            Claude / Cursor / Antigravity (JSON)
+                        </button>
+                    </div>
+
+                    <div x-show="clientTab === 'codex'" class="mcp-stack" style="gap: 0.875rem;">
+                        <div class="mcp-json-card">
+                            <div class="mcp-json-bar">
+                                <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                    <span>Установка в 1 команду (пропишет ~/.codex/config.toml сама)</span>
+                                    <button
+                                        type="button"
+                                        class="mcp-tab-btn"
+                                        style="padding: 0.2rem 0.5rem; font-size: 0.75rem;"
+                                        :class="{ 'is-active': codexOs === 'mac' }"
+                                        x-on:click="codexOs = 'mac'"
+                                    >
+                                        Mac / Linux
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="mcp-tab-btn"
+                                        style="padding: 0.2rem 0.5rem; font-size: 0.75rem;"
+                                        :class="{ 'is-active': codexOs === 'win' }"
+                                        x-on:click="codexOs = 'win'"
+                                    >
+                                        Windows
+                                    </button>
+                                </div>
+                                <x-filament::button
+                                    size="xs"
+                                    color="primary"
+                                    x-on:click="copy(codexOs === 'mac' ? $refs.codexMac.textContent.trim() : $refs.codexWin.textContent.trim(), 'codex-cmd')"
+                                >
+                                    <span x-show="copied !== 'codex-cmd'">Копировать команду</span>
+                                    <span x-show="copied === 'codex-cmd'" x-cloak>Скопировано ✓</span>
+                                </x-filament::button>
+                            </div>
+                            <pre x-show="codexOs === 'mac'" x-ref="codexMac" class="mcp-cmd-pre">{{ $this->getCodexMacCommand() }}</pre>
+                            <pre x-show="codexOs === 'win'" x-cloak x-ref="codexWin" class="mcp-cmd-pre">{{ $this->getCodexWindowsCommand() }}</pre>
+                        </div>
+
+                        <div class="mcp-json-card">
+                            <div class="mcp-json-bar">
+                                <span>Или вручную в ~/.codex/config.toml (TOML)</span>
+                                <x-filament::button
+                                    size="xs"
+                                    color="gray"
+                                    x-on:click="copy($refs.codexToml.textContent, 'codex-toml')"
+                                >
+                                    <span x-show="copied !== 'codex-toml'">Копировать TOML</span>
+                                    <span x-show="copied === 'codex-toml'" x-cloak>Скопировано ✓</span>
+                                </x-filament::button>
+                            </div>
+                            <pre x-ref="codexToml" class="mcp-json-pre">{{ $this->getCodexToml() }}</pre>
+                        </div>
+                    </div>
+
+                    <div x-show="clientTab === 'json'" x-cloak class="mcp-json-card">
                         <div class="mcp-json-bar">
-                            <span>Готовый JSON-конфиг (Claude Desktop / Cursor)</span>
+                            <span>Готовый JSON-конфиг (Claude Desktop / Cursor / Antigravity)</span>
                             <x-filament::button
                                 size="xs"
                                 color="gray"

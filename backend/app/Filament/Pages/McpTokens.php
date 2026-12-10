@@ -190,6 +190,47 @@ class McpTokens extends Page implements HasTable
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
+    public function getCodexToml(): ?string
+    {
+        if ($this->plainTextToken === null) {
+            return null;
+        }
+
+        $url = addcslashes($this->getMcpUrl(), '"\\');
+        $token = addcslashes($this->plainTextToken, '"\\');
+
+        return implode("\n", [
+            '[mcp_servers.crm]',
+            'enabled = true',
+            "url = \"{$url}\"",
+            "http_headers = { Authorization = \"Bearer {$token}\" }",
+        ]);
+    }
+
+    public function getCodexMacCommand(): ?string
+    {
+        $toml = $this->getCodexToml();
+        if ($toml === null) {
+            return null;
+        }
+
+        $encoded = base64_encode($toml."\n");
+
+        return "python3 -c 'import base64,pathlib,re; p=pathlib.Path.home()/\".codex\"/\"config.toml\"; p.parent.mkdir(parents=True,exist_ok=True); t=p.read_text() if p.exists() else \"\"; t=re.sub(r\"(?ms)^\\[mcp_servers\\.crm\\]\\n.*?(?=^\\[|\\Z)\",\"\",t).rstrip(); b=base64.b64decode(\"{$encoded}\").decode(); p.write_text((t+\"\\n\\n\" if t else \"\") + b); print(\"Готово! Перезапустите Codex.\")'";
+    }
+
+    public function getCodexWindowsCommand(): ?string
+    {
+        $toml = $this->getCodexToml();
+        if ($toml === null) {
+            return null;
+        }
+
+        $encoded = base64_encode("\n".$toml."\n");
+
+        return "powershell -NoProfile -Command \"\$p=Join-Path \$env:USERPROFILE '.codex\\config.toml'; New-Item -ItemType Directory -Force -Path (Split-Path \$p) | Out-Null; \$t=if(Test-Path \$p){Get-Content \$p -Raw}else{''}; \$t=[regex]::Replace(\$t,'(?ms)^\\[mcp_servers\\.crm\\]\\r?\\n.*?(?=^\\[|\\z)','').TrimEnd(); \$b=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{$encoded}')); Set-Content -Path \$p -Value (\$t + \$b) -Encoding UTF8; Write-Host 'Готово! Перезапустите Codex.'\"";
+    }
+
     /**
      * @return Builder<PersonalAccessToken>
      */
