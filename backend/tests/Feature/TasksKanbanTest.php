@@ -237,4 +237,38 @@ class TasksKanbanTest extends TestCase
         $kanban->call('moveTask', $sharedTask->id, TaskStatus::Cancelled->value);
         $this->assertSame(TaskStatus::Cancelled, $sharedTask->fresh()->status);
     }
+
+    public function test_on_review_tasks_with_past_deadline_are_not_marked_overdue_on_kanban_or_list(): void
+    {
+        $manager = User::factory()->manager()->create();
+        $employee = User::factory()->create();
+
+        $reviewTask = Task::factory()->create([
+            'title' => 'Задача на проверке с прошлым сроком',
+            'creator_id' => $manager->id,
+            'assignee_id' => $employee->id,
+            'status' => TaskStatus::OnReview,
+            'due_at' => now()->subDays(2),
+        ]);
+
+        $this->assertFalse($reviewTask->isOverdue());
+
+        $kanban = Livewire::actingAs($manager)->test(TasksKanban::class);
+        $this->assertSame(0, $kanban->instance()->getOverdueCount());
+        $kanban->assertSee('Задача на проверке с прошлым сроком')
+            ->assertDontSee('Просрочена');
+
+        $kanban->set('scope', 'overdue')
+            ->assertDontSee('Задача на проверке с прошлым сроком');
+
+        Livewire::actingAs($manager)
+            ->withQueryParams(['tab' => 'overdue'])
+            ->test(ListTasks::class)
+            ->assertCanNotSeeTableRecords([$reviewTask]);
+
+        // Dragging an OnReview task onto the overdue bucket reopens it into InProgress and marks it overdue.
+        $kanban->call('moveTaskToBucket', $reviewTask->id, 'overdue');
+        $this->assertSame(TaskStatus::InProgress, $reviewTask->fresh()->status);
+        $this->assertTrue($reviewTask->fresh()->isOverdue());
+    }
 }

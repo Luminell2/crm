@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\AttachmentKind;
+use App\Enums\TaskStatus;
 use App\Models\Task;
 use App\Models\TaskAttachment;
 use App\Models\User;
@@ -115,10 +116,20 @@ class TaskVisibilityTest extends TestCase
         Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'priority' => 'urgent']);
         $late = Task::factory()->create(['creator_id' => $m->id, 'assignee_id' => $alice->id, 'priority' => 'low']);
         $late->forceFill(['due_at' => now()->subHour()])->saveQuietly();
+        $lateReview = Task::factory()->create([
+            'creator_id' => $m->id,
+            'assignee_id' => $alice->id,
+            'priority' => 'high',
+            'status' => TaskStatus::OnReview,
+        ]);
+        $lateReview->forceFill(['due_at' => now()->subHour()])->saveQuietly();
 
         $this->actingAs($alice)->getJson('/api/tasks?priority=urgent')->assertJsonCount(1, 'data');
         $this->getJson('/api/tasks?overdue=1')->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $late->id)
             ->assertJsonPath('data.0.is_overdue', true);
+        $this->getJson("/api/tasks/{$lateReview->id}")
+            ->assertOk()
+            ->assertJsonPath('data.is_overdue', false);
     }
 }

@@ -142,7 +142,7 @@ class TasksKanban extends Page
             return;
         }
 
-        if ($task->status->isClosed()) {
+        if ($task->status->isClosed() || $task->isBacklog() || $task->isOnReview()) {
             $workflow->changeStatus($task, $user, TaskStatus::InProgress);
         }
 
@@ -265,9 +265,7 @@ class TasksKanban extends Page
 
         return Task::query()
             ->visibleTo($user)
-            ->open()
-            ->whereNotNull('due_at')
-            ->where('due_at', '<', now())
+            ->overdue()
             ->count();
     }
 
@@ -306,7 +304,7 @@ class TasksKanban extends Page
 
         return Task::query()
             ->visibleTo($user)
-            ->when($this->scope === 'overdue', fn (Builder $q) => $q->open()->whereNotNull('due_at')->where('due_at', '<', now()))
+            ->when($this->scope === 'overdue', fn (Builder $q) => $q->overdue())
             ->when($this->scope === 'shared', fn (Builder $q) => $q->open()->shared())
             ->when($this->scope === 'mine', fn (Builder $q) => $q->where('assignee_id', $user->id))
             ->when(

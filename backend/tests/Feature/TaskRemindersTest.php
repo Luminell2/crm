@@ -131,6 +131,27 @@ class TaskRemindersTest extends TestCase
         }
     }
 
+    public function test_on_review_tasks_are_not_overdue_and_get_no_reminders(): void
+    {
+        ['manager' => $m, 'alice' => $alice] = $this->org();
+        $this->at('2026-12-10 10:00');
+        $task = Task::factory()->create([
+            'creator_id' => $m->id,
+            'assignee_id' => $alice->id,
+            'due_at' => '2026-12-11 10:00',
+            'status' => TaskStatus::OnReview,
+        ]);
+
+        $this->remind();
+        $this->at('2026-12-12 10:00');
+        $this->remind();
+
+        $this->assertFalse($task->fresh()->isOverdue());
+        foreach ([TaskDueTomorrow::class, TaskDueToday::class, TaskOverdue::class, TaskOverdueForManager::class] as $type) {
+            Notification::assertNotSentTo([$alice, $m], $type);
+        }
+    }
+
     public function test_moving_the_deadline_rearms_reminders(): void
     {
         ['manager' => $m, 'alice' => $alice] = $this->org();

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\TaskStatus;
 use App\Models\Task;
 use App\Notifications\TaskDueToday;
 use App\Notifications\TaskDueTomorrow;
@@ -71,7 +72,11 @@ class TaskReminderService
 
     private function base(): Builder
     {
-        return Task::query()->open()->whereNotNull('due_at')->with(['assignee.manager', 'team.lead', 'creator', 'team']);
+        return Task::query()
+            ->open()
+            ->where('status', '!=', TaskStatus::OnReview)
+            ->whereNotNull('due_at')
+            ->with(['assignee.manager', 'team.lead', 'creator', 'team']);
     }
 
     private function each(Builder $query, string $marker, CarbonImmutable $now, callable $send): int

@@ -77,7 +77,7 @@ class ListTasks extends ListRecords
     {
         $count = fn (callable $scope) => $scope(TaskResource::getEloquentQuery())->count();
         $backlog = fn (Builder $query) => $query->backlog();
-        $overdue = fn (Builder $query) => $query->open()->whereNotNull('due_at')->where('due_at', '<', now());
+        $overdue = fn (Builder $query) => $query->overdue();
         $review = fn (Builder $query) => $query->where('status', TaskStatus::OnReview);
         $shared = fn (Builder $query) => $query->open()->shared();
 
@@ -170,7 +170,7 @@ class ListTasks extends ListRecords
             return;
         }
 
-        if ($task->status->isClosed()) {
+        if ($task->status->isClosed() || $task->isBacklog() || $task->isOnReview()) {
             $workflow->changeStatus($task, $user, TaskStatus::InProgress);
         }
 

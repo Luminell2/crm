@@ -79,10 +79,16 @@ class Task extends Model
         return $this->status === TaskStatus::Backlog;
     }
 
+    public function isOnReview(): bool
+    {
+        return $this->status === TaskStatus::OnReview;
+    }
+
     public function isOverdue(): bool
     {
         return ! $this->status->isClosed()
             && ! $this->isBacklog()
+            && ! $this->isOnReview()
             && $this->due_at !== null
             && $this->due_at->isPast();
     }
@@ -119,6 +125,15 @@ class Task extends Model
     public function scopeOpen(Builder $query): Builder
     {
         return $query->whereIn('status', TaskStatus::open());
+    }
+
+    public function scopeOverdue(Builder $query, ?\DateTimeInterface $at = null): Builder
+    {
+        return $query
+            ->open()
+            ->where('status', '!=', TaskStatus::OnReview)
+            ->whereNotNull('due_at')
+            ->where('due_at', '<', $at ?? now());
     }
 
     public function results(): HasMany

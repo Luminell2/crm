@@ -106,7 +106,7 @@ class TasksTable
                 Filter::make('overdue')
                     ->label('Только просроченные')
                     ->toggle()
-                    ->query(fn (Builder $query) => $query->open()->whereNotNull('due_at')->where('due_at', '<', now())),
+                    ->query(fn (Builder $query) => $query->overdue()),
                 TrashedFilter::make()
                     ->visible(fn (): bool => (bool) auth()->user()?->canManageTasks()),
             ])
